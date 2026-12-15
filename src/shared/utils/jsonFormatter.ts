@@ -3,9 +3,10 @@ export function autoFormatJsonContent(htmlOrText: string): string | null {
   let textContent = htmlOrText
   
   if (isHtml) {
-    const tempDiv = document.createElement('div')
-    tempDiv.innerHTML = htmlOrText.replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n</p>')
-    textContent = tempDiv.textContent || ''
+    // DOMParser builds an inert document: unlike innerHTML on a live element, pasted
+    // `<img onerror=…>` neither loads nor runs
+    const html = htmlOrText.replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n</p>')
+    textContent = new DOMParser().parseFromString(html, 'text/html').body.textContent || ''
   }
 
   const lines = textContent.trim().split('\n')
