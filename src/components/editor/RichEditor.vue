@@ -12,7 +12,7 @@ import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight'
 import Typography from '@tiptap/extension-typography'
 import Highlight from '@tiptap/extension-highlight'
 import { createLowlight, common } from 'lowlight'
-import { watch, onBeforeUnmount, ref, computed, nextTick } from 'vue'
+import { watch, onBeforeUnmount, ref, shallowRef, computed, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Bold, Italic, Underline, Strikethrough, Code, Link2, Image as ImageIcon,
@@ -117,7 +117,18 @@ const slashItems = (): SlashCommandItem[] => {
   ]
 }
 
-// ── Editor ──
+// ── Content sync ──
+// Serializing the document (getHTML) is the expensive part of an edit — images are stored inline as
+// data URLs — so the parent's v-model follows after a short pause instead of on every keystroke.
+// `flush()` pushes pending edits synchronously for anything that must read the latest content.
+
+// Trailing only (no max wait): the parent autosaves 1s after `content` stops changing, so a periodic
+// sync during continuous typing would turn into a full-note save every few seconds.
+const SYNC_DELAY_MS = 300
+
+/** The HTML the parent last received from — or handed to — the editor */
+let lastSynced = props.modelValue
+let syncTimer: ReturnType<typeof setTimeout> | null = null
 
 function emitStats(editor: Editor) {
   emit('stats', {
@@ -125,6 +136,77 @@ function emitStats(editor: Editor) {
     characters: editor.storage.characterCount.characters()
   })
 }
+
+function scheduleSync() {
+  if (syncTimer) clearTimeout(syncTimer)
+  syncTimer = setTimeout(flush, SYNC_DELAY_MS)
+}
+
+function cancelSync() {
+  if (syncTimer) clearTimeout(syncTimer)
+  syncTimer = null
+}
+
+/** Emits pending edits now; a no-op when the parent is already up to date. */
+function flush() {
+  if (!syncTimer) return
+  cancelSync()
+  const ed = editor.value
+  if (!ed || ed.isDestroyed) return
+  const html = ed.getHTML()
+  // Typed then deleted, or undone back: nothing for the parent to do
+  if (html === lastSynced) return
+  lastSynced = html
+  emit('update:modelValue', html)
+  emitStats(ed)
+}
+
+// Registered before useEditor so it runs before useEditor destroys the editor on unmount
+onBeforeUnmount(flush)
+
+// ── Toolbar / bubble state ──
+// Read once per frame after a transaction instead of calling editor.isActive() from the template:
+// a template that reads editor state re-renders after every transaction, caret moves included.
+
+const ACTIVE_CHECKS: Record<string, (ed: Editor) => boolean> = {
+  h1: (ed) => ed.isActive('heading', { level: 1 }),
+  h2: (ed) => ed.isActive('heading', { level: 2 }),
+  h3: (ed) => ed.isActive('heading', { level: 3 }),
+  bold: (ed) => ed.isActive('bold'),
+  italic: (ed) => ed.isActive('italic'),
+  underline: (ed) => ed.isActive('underline'),
+  strike: (ed) => ed.isActive('strike'),
+  highlight: (ed) => ed.isActive('highlight'),
+  code: (ed) => ed.isActive('code'),
+  bullet: (ed) => ed.isActive('bulletList'),
+  ordered: (ed) => ed.isActive('orderedList'),
+  task: (ed) => ed.isActive('taskList'),
+  quote: (ed) => ed.isActive('blockquote'),
+  codeBlock: (ed) => ed.isActive('codeBlock'),
+  link: (ed) => ed.isActive('link')
+}
+
+const toolState = shallowRef<Record<string, boolean>>({})
+let toolStateFrame = 0
+
+function scheduleToolState() {
+  if (toolStateFrame) return
+  toolStateFrame = requestAnimationFrame(() => {
+    toolStateFrame = 0
+    const ed = editor.value
+    if (!ed || ed.isDestroyed) return
+    const next: Record<string, boolean> = { canUndo: ed.can().undo(), canRedo: ed.can().redo() }
+    for (const key in ACTIVE_CHECKS) next[key] = ACTIVE_CHECKS[key](ed)
+    const prev = toolState.value
+    if (Object.keys(next).some((key) => next[key] !== prev[key])) toolState.value = next
+  })
+}
+
+onBeforeUnmount(() => {
+  if (toolStateFrame) cancelAnimationFrame(toolStateFrame)
+})
+
+// ── Editor ──
 
 const editor = useEditor({
   content: props.modelValue,
@@ -156,10 +238,17 @@ const editor = useEditor({
   ],
   onCreate({ editor }) {
     emitStats(editor)
+    scheduleToolState()
   },
-  onUpdate({ editor }) {
-    emit('update:modelValue', editor.getHTML())
-    emitStats(editor)
+  onUpdate() {
+    scheduleSync()
+  },
+  onTransaction() {
+    scheduleToolState()
+  },
+  onBlur() {
+    // Leaving the editor (toolbar, AI panel, menus, title) hands the parent the latest content
+    flush()
   },
   editorProps: {
     attributes: { spellcheck: 'true' },
@@ -206,10 +295,15 @@ const editor = useEditor({
 watch(
   () => props.modelValue,
   (val) => {
-    if (editor.value && editor.value.getHTML() !== val) {
-      editor.value.commands.setContent(val, { emitUpdate: false })
-      emitStats(editor.value)
-    }
+    // Our own emit coming back (no getHTML() here: that would serialize the doc a second time)
+    if (val === lastSynced) return
+    const ed = editor.value
+    if (!ed) return
+    // The parent replaced the content (note switch, AI replace, conflict reload): it wins over pending edits
+    cancelSync()
+    ed.commands.setContent(val, { emitUpdate: false })
+    lastSynced = val
+    emitStats(ed)
   }
 )
 
@@ -230,7 +324,7 @@ function focus(position: 'start' | 'end' = 'start') {
   ed.commands.focus(position)
 }
 
-defineExpose({ focus })
+defineExpose({ focus, flush })
 
 // ── Bubble menu: link editing ──
 
@@ -285,11 +379,11 @@ function shouldShowBubble({ editor: ed, from, to }: { editor: Editor; from: numb
 
 // ── Toolbar definition ──
 
+/** Buttons whose key is in ACTIVE_CHECKS are toggles; their pressed state comes from toolState */
 type ToolbarButton = {
   key: string
   icon: unknown
   label: string
-  active?: () => boolean
   disabled?: () => boolean
   run: () => void
 }
@@ -298,34 +392,34 @@ const chain = () => editor.value!.chain().focus()
 
 const toolbarGroups = computed<ToolbarButton[][]>(() => [
   [
-    { key: 'undo', icon: Undo, label: `${t('editor.undo')} (${mod}Z)`, disabled: () => !editor.value?.can().undo(), run: () => chain().undo().run() },
-    { key: 'redo', icon: Redo, label: `${t('editor.redo')} (${mod}${isMac ? '⇧Z' : 'Y'})`, disabled: () => !editor.value?.can().redo(), run: () => chain().redo().run() }
+    { key: 'undo', icon: Undo, label: `${t('editor.undo')} (${mod}Z)`, disabled: () => !toolState.value.canUndo, run: () => chain().undo().run() },
+    { key: 'redo', icon: Redo, label: `${t('editor.redo')} (${mod}${isMac ? '⇧Z' : 'Y'})`, disabled: () => !toolState.value.canRedo, run: () => chain().redo().run() }
   ],
   [
-    { key: 'h1', icon: Heading1, label: t('editor.heading1'), active: () => !!editor.value?.isActive('heading', { level: 1 }), run: () => chain().toggleHeading({ level: 1 }).run() },
-    { key: 'h2', icon: Heading2, label: t('editor.heading2'), active: () => !!editor.value?.isActive('heading', { level: 2 }), run: () => chain().toggleHeading({ level: 2 }).run() },
-    { key: 'h3', icon: Heading3, label: t('editor.heading3'), active: () => !!editor.value?.isActive('heading', { level: 3 }), run: () => chain().toggleHeading({ level: 3 }).run() }
+    { key: 'h1', icon: Heading1, label: t('editor.heading1'), run: () => chain().toggleHeading({ level: 1 }).run() },
+    { key: 'h2', icon: Heading2, label: t('editor.heading2'), run: () => chain().toggleHeading({ level: 2 }).run() },
+    { key: 'h3', icon: Heading3, label: t('editor.heading3'), run: () => chain().toggleHeading({ level: 3 }).run() }
   ],
   [
-    { key: 'bold', icon: Bold, label: `${t('editor.bold')} (${mod}B)`, active: () => !!editor.value?.isActive('bold'), run: () => chain().toggleBold().run() },
-    { key: 'italic', icon: Italic, label: `${t('editor.italic')} (${mod}I)`, active: () => !!editor.value?.isActive('italic'), run: () => chain().toggleItalic().run() },
-    { key: 'underline', icon: Underline, label: `${t('editor.underline')} (${mod}U)`, active: () => !!editor.value?.isActive('underline'), run: () => chain().toggleUnderline().run() },
-    { key: 'strike', icon: Strikethrough, label: t('editor.strike'), active: () => !!editor.value?.isActive('strike'), run: () => chain().toggleStrike().run() },
-    { key: 'highlight', icon: Highlighter, label: t('editor.highlight'), active: () => !!editor.value?.isActive('highlight'), run: () => chain().toggleHighlight().run() },
-    { key: 'code', icon: Code, label: t('editor.inlineCode'), active: () => !!editor.value?.isActive('code'), run: () => chain().toggleCode().run() }
+    { key: 'bold', icon: Bold, label: `${t('editor.bold')} (${mod}B)`, run: () => chain().toggleBold().run() },
+    { key: 'italic', icon: Italic, label: `${t('editor.italic')} (${mod}I)`, run: () => chain().toggleItalic().run() },
+    { key: 'underline', icon: Underline, label: `${t('editor.underline')} (${mod}U)`, run: () => chain().toggleUnderline().run() },
+    { key: 'strike', icon: Strikethrough, label: t('editor.strike'), run: () => chain().toggleStrike().run() },
+    { key: 'highlight', icon: Highlighter, label: t('editor.highlight'), run: () => chain().toggleHighlight().run() },
+    { key: 'code', icon: Code, label: t('editor.inlineCode'), run: () => chain().toggleCode().run() }
   ],
   [
-    { key: 'bullet', icon: List, label: t('editor.bulletList'), active: () => !!editor.value?.isActive('bulletList'), run: () => chain().toggleBulletList().run() },
-    { key: 'ordered', icon: ListOrdered, label: t('editor.orderedList'), active: () => !!editor.value?.isActive('orderedList'), run: () => chain().toggleOrderedList().run() },
-    { key: 'task', icon: ListChecks, label: t('editor.taskList'), active: () => !!editor.value?.isActive('taskList'), run: () => chain().toggleTaskList().run() }
+    { key: 'bullet', icon: List, label: t('editor.bulletList'), run: () => chain().toggleBulletList().run() },
+    { key: 'ordered', icon: ListOrdered, label: t('editor.orderedList'), run: () => chain().toggleOrderedList().run() },
+    { key: 'task', icon: ListChecks, label: t('editor.taskList'), run: () => chain().toggleTaskList().run() }
   ],
   [
-    { key: 'quote', icon: Quote, label: t('editor.quote'), active: () => !!editor.value?.isActive('blockquote'), run: () => chain().toggleBlockquote().run() },
-    { key: 'codeBlock', icon: Code2, label: t('editor.codeBlock'), active: () => !!editor.value?.isActive('codeBlock'), run: () => chain().toggleCodeBlock().run() },
+    { key: 'quote', icon: Quote, label: t('editor.quote'), run: () => chain().toggleBlockquote().run() },
+    { key: 'codeBlock', icon: Code2, label: t('editor.codeBlock'), run: () => chain().toggleCodeBlock().run() },
     { key: 'divider', icon: Minus, label: t('editor.divider'), run: () => chain().setHorizontalRule().run() }
   ],
   [
-    { key: 'link', icon: Link2, label: t('editor.link'), active: () => !!editor.value?.isActive('link'), run: () => openToolbarLink() },
+    { key: 'link', icon: Link2, label: t('editor.link'), run: () => openToolbarLink() },
     { key: 'image', icon: ImageIcon, label: t('editor.uploadImage'), run: () => triggerImageUpload() }
   ]
 ])
@@ -396,8 +490,8 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
             type="button"
             :title="btn.label"
             :aria-label="btn.label"
-            :aria-pressed="btn.active ? btn.active() : undefined"
-            :class="{ active: btn.active?.() }"
+            :aria-pressed="btn.key in ACTIVE_CHECKS ? !!toolState[btn.key] : undefined"
+            :class="{ active: toolState[btn.key] }"
             :disabled="btn.disabled?.()"
             @click="btn.run()"
           >
@@ -425,18 +519,18 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
           @keydown="handleLinkKeydown"
         />
         <button type="button" :title="t('editor.apply')" @click="applyLink"><Check :size="15" /></button>
-        <button v-if="editor.isActive('link')" type="button" :title="t('editor.removeLink')" @click="removeLink"><Unlink :size="15" /></button>
+        <button v-if="toolState.link" type="button" :title="t('editor.removeLink')" @click="removeLink"><Unlink :size="15" /></button>
       </template>
       <template v-else>
-        <button type="button" :title="t('editor.bold')" :class="{ active: editor.isActive('bold') }" @click="chain().toggleBold().run()"><Bold :size="15" /></button>
-        <button type="button" :title="t('editor.italic')" :class="{ active: editor.isActive('italic') }" @click="chain().toggleItalic().run()"><Italic :size="15" /></button>
-        <button type="button" :title="t('editor.underline')" :class="{ active: editor.isActive('underline') }" @click="chain().toggleUnderline().run()"><Underline :size="15" /></button>
-        <button type="button" :title="t('editor.strike')" :class="{ active: editor.isActive('strike') }" @click="chain().toggleStrike().run()"><Strikethrough :size="15" /></button>
-        <button type="button" :title="t('editor.highlight')" :class="{ active: editor.isActive('highlight') }" @click="chain().toggleHighlight().run()"><Highlighter :size="15" /></button>
-        <button type="button" :title="t('editor.inlineCode')" :class="{ active: editor.isActive('code') }" @click="chain().toggleCode().run()"><Code :size="15" /></button>
+        <button type="button" :title="t('editor.bold')" :class="{ active: toolState.bold }" @click="chain().toggleBold().run()"><Bold :size="15" /></button>
+        <button type="button" :title="t('editor.italic')" :class="{ active: toolState.italic }" @click="chain().toggleItalic().run()"><Italic :size="15" /></button>
+        <button type="button" :title="t('editor.underline')" :class="{ active: toolState.underline }" @click="chain().toggleUnderline().run()"><Underline :size="15" /></button>
+        <button type="button" :title="t('editor.strike')" :class="{ active: toolState.strike }" @click="chain().toggleStrike().run()"><Strikethrough :size="15" /></button>
+        <button type="button" :title="t('editor.highlight')" :class="{ active: toolState.highlight }" @click="chain().toggleHighlight().run()"><Highlighter :size="15" /></button>
+        <button type="button" :title="t('editor.inlineCode')" :class="{ active: toolState.code }" @click="chain().toggleCode().run()"><Code :size="15" /></button>
         <span class="bubble-divider" />
-        <button type="button" :title="t('editor.link')" :class="{ active: editor.isActive('link') }" @click="startLinkEdit"><Link2 :size="15" /></button>
-        <button v-if="editor.isActive('link')" type="button" :title="t('editor.openLink')" @click="openLink"><ExternalLink :size="15" /></button>
+        <button type="button" :title="t('editor.link')" :class="{ active: toolState.link }" @click="startLinkEdit"><Link2 :size="15" /></button>
+        <button v-if="toolState.link" type="button" :title="t('editor.openLink')" @click="openLink"><ExternalLink :size="15" /></button>
       </template>
     </BubbleMenu>
 
@@ -602,14 +696,15 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   outline: none;
   font-size: 1rem;
   line-height: 1.75;
-  font-weight: 500;
-  color: var(--text-primary);
+  /* Calm body text; headings, bold and highlights are the bright, heavy layer on top */
+  font-weight: 400;
+  color: var(--text-body);
   caret-color: var(--accent);
   word-break: break-word;
 }
 
 .editor-content .tiptap > * + * {
-  margin-top: 0.5em;
+  margin-top: 0.65em;
 }
 
 .editor-content .tiptap ::selection {
@@ -635,6 +730,9 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 }
 
 /* Headings */
+.editor-content .tiptap :is(h1, h2, h3) {
+  color: var(--text-primary);
+}
 .editor-content .tiptap h1 {
   margin-top: 1.4em;
   font-size: 1.75rem;
@@ -645,7 +743,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 .editor-content .tiptap h2 {
   margin-top: 1.25em;
   font-size: 1.375rem;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.3;
 }
 .editor-content .tiptap h3 {
@@ -659,13 +757,13 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 }
 
 /* Inline formatting */
-.editor-content .tiptap strong { font-weight: 700; }
+.editor-content .tiptap strong { font-weight: 600; color: var(--text-primary); }
 .editor-content .tiptap s { text-decoration: line-through; color: var(--text-tertiary); }
 .editor-content .tiptap u { text-underline-offset: 3px; }
 .editor-content .tiptap mark {
   background: rgba(251, 191, 36, 0.32);
   background: color-mix(in srgb, var(--warning) 32%, transparent);
-  color: inherit;
+  color: var(--text-primary);
   border-radius: 3px;
   padding: 0 2px;
 }
@@ -757,7 +855,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   padding: 0;
   border: none;
   background: none;
-  color: var(--text-primary);
+  color: var(--text-body);
   font-size: 0.8125rem;
   line-height: 1.6;
 }

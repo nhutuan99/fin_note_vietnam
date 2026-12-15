@@ -61,6 +61,8 @@
   --bg-active: #404040;
   
   --text-primary: #ffffff;
+  /* Long-form reading text (note body): calmer than primary so headings and bold stand out */
+  --text-body: #d4d4d4;
   --text-secondary: #a3a3a3;
   --text-tertiary: #737373;
   --text-disabled: #525252;
@@ -117,6 +119,7 @@
   --bg-active: #cbd5e1;
   
   --text-primary: #0f172a;
+  --text-body: #334155;
   --text-secondary: #475569;
   --text-tertiary: #64748b;
   --text-disabled: #94a3b8;

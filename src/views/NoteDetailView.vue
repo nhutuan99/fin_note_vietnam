@@ -102,6 +102,14 @@ function clearSaveTimer() {
   saveTimer = null
 }
 
+/**
+ * The editor hands its content to `content` after a short typing pause (serializing on every
+ * keystroke made typing stutter). Call this before reading `content` so the latest edits are in it.
+ */
+function syncEditor() {
+  editorRef.value?.flush()
+}
+
 function scheduleSave(delay = AUTOSAVE_DELAY_MS) {
   clearSaveTimer()
   saveTimer = setTimeout(() => void saveNote(), delay)
@@ -116,9 +124,12 @@ watch(snapshot, () => {
  * triggers one more save afterwards, so nothing typed during a slow request is lost.
  */
 async function saveNote(options: { force?: boolean; keepalive?: boolean } = {}): Promise<void> {
+  syncEditor()
   clearSaveTimer()
   if (inFlight) {
     await inFlight
+    // Keystrokes typed during the slow save may still be waiting in the editor
+    syncEditor()
     if (isDirty.value) return saveNote(options)
     return
   }
@@ -179,6 +190,7 @@ async function resolveConflict(serverNote: Note) {
   }
   // Load the latest version, but keep the unsaved local edits as a separate note so nothing is lost
   // (this branch also runs when the dialog is dismissed)
+  syncEditor()
   const copy = await notesStore.createNote({
     title: `${title.value || t('notes.untitled')} ${t('notes.conflictCopySuffix')}`,
     content: content.value,
@@ -192,6 +204,7 @@ async function resolveConflict(serverNote: Note) {
 /** Saves pending edits now (route change, tab hidden). Resolves once the latest edits are stored. */
 async function flush(keepalive = false) {
   if (deleted) return
+  syncEditor()
   if (isDirty.value || inFlight) await saveNote({ keepalive })
 }
 
@@ -199,6 +212,7 @@ async function flush(keepalive = false) {
 async function discardIfEmpty(): Promise<boolean> {
   if (deleted) return true
   if (route.query.new !== '1' || loadingNote.value) return false
+  syncEditor()
   const empty = !title.value.trim() && !htmlToPlainText(content.value) && !/<img[\s>]/i.test(content.value) && !tags.value.length
   if (!empty) return false
   clearSaveTimer()
@@ -230,6 +244,7 @@ useEventListener(document, 'visibilitychange', () => {
 
 // Last resort: warn before closing the tab with unsaved edits
 useEventListener(window, 'beforeunload', (e: BeforeUnloadEvent) => {
+  syncEditor()
   if (isDirty.value || inFlight) {
     void flush(true)
     e.preventDefault()
@@ -238,6 +253,7 @@ useEventListener(window, 'beforeunload', (e: BeforeUnloadEvent) => {
 
 /** Coming back to the tab: pick up edits made elsewhere if we have nothing unsaved */
 async function refreshIfStale() {
+  syncEditor()
   if (loadingNote.value || isDirty.value || inFlight || !noteId.value) return
   const latest = await notesStore.fetchNote(noteId.value)
   if (latest && latest.updatedAt !== baseUpdatedAt && !isDirty.value) applyNote(latest)
@@ -384,6 +400,7 @@ async function handleDelete() {
 
 async function copyAsText() {
   showMenu.value = false
+  syncEditor()
   const text = [title.value, htmlToPlainText(content.value.replace(/<\/(p|h[1-6]|li|pre|blockquote)>/gi, '\n'))]
     .filter(Boolean)
     .join('\n\n')
@@ -399,6 +416,8 @@ async function copyAsText() {
 const showAiPanel = ref(false)
 
 function handleAiInsert(text: string, isHtml = false) {
+  // Append to the latest text, otherwise replacing the editor content would drop unsynced keystrokes
+  syncEditor()
   // Parse markdown so code blocks and formatting from AI render correctly in Tiptap
   content.value += isHtml ? `\n${text}` : `\n${marked.parse(text) as string}`
   ui.showToast('success', t('notes.ai.insert'))
@@ -432,6 +451,7 @@ const reminderSuggestions = ref<ReminderSuggestion[]>([])
 
 async function handleExtractEvents() {
   showMenu.value = false
+  syncEditor()
   const text = htmlToPlainText(content.value.replace(/<\/(p|div|li|h[1-6])>/gi, '\n'))
   if (!text || extractingEvents.value) return
   extractingEvents.value = true
@@ -480,7 +500,7 @@ async function handleExtractEvents() {
           <Share2 :size="16" />
           <span class="hidden sm:inline">{{ t('notes.shareBtn') }}</span>
         </button>
-        <button id="ai-panel-btn" class="action-btn" :class="{ 'is-active': showAiPanel }" :title="t('notes.ai.assistant')" @click="showAiPanel = !showAiPanel">
+        <button id="ai-panel-btn" class="action-btn" :class="{ 'is-active': showAiPanel }" :title="t('notes.ai.assistant')" @click="syncEditor(); showAiPanel = !showAiPanel">
           <Sparkles :size="16" />
           <span class="hidden sm:inline">AI</span>
         </button>
@@ -579,6 +599,7 @@ async function handleExtractEvents() {
         :visible="showAiPanel"
         :title="title"
         :content="content"
+        @pointerdown.capture="syncEditor"
         @close="showAiPanel = false"
         @insert-text="handleAiInsert"
         @replace-text="handleAiReplace"
