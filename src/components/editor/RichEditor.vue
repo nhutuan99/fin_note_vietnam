@@ -23,6 +23,8 @@ import {
 import CustomImageNode from './CustomImageNode.vue'
 import { createSlashCommand, type SlashCommandItem } from './slashCommand'
 import { autoFormatJsonContent } from '@/shared/utils/jsonFormatter'
+import { looksLikeMarkdown, markdownToDom } from '@/shared/utils/markdownPaste'
+import { DOMParser as PMDOMParser, type Slice } from '@tiptap/pm/model'
 import { compressImageFile } from '@/shared/utils/imageCompress'
 import { useEventListener } from '@/composables/useEventListener'
 
@@ -270,6 +272,13 @@ const editor = useEditor({
         }
       }
       return false
+    },
+    // Plain-text Markdown (AI answers, README snippets) pastes with its headings, bold and lists.
+    // ProseMirror skips this inside code blocks, and for Ctrl+Shift+V (`plain`).
+    clipboardTextParser(text, $context, plain, view) {
+      if (plain || !looksLikeMarkdown(text)) return null as unknown as Slice // default: one paragraph per line
+      // Whitespace between marked's blocks collapses; code blocks keep theirs via their own parse rule
+      return PMDOMParser.fromSchema(view.state.schema).parseSlice(markdownToDom(text), { context: $context })
     },
     handleDrop(view, event, _slice, moved) {
       if (moved) return false
