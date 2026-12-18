@@ -23,7 +23,10 @@ export default defineConfig(({ mode }) => ({
           'vue-vendor': ['vue', 'vue-router', 'pinia'],
           'markdown': ['marked', 'dompurify'],
           'chart': ['chart.js', 'vue-chartjs'],
-          'i18n': ['vue-i18n']
+          'i18n': ['vue-i18n'],
+          // Editor vendor: TipTap + the syntax-highlighting stack are big and only needed on the note
+          // editor route — keeping them in their own chunk lets the browser cache them across deploys
+          'editor-vendor': ['@tiptap/vue-3', '@tiptap/starter-kit', 'lowlight', 'highlight.js']
         }
       }
     }
