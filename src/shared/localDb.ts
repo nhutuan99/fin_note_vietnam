@@ -578,15 +578,11 @@ export const localDbMock = async (method: string, url: string, body?: any) => {
         if (db.wallets[wIdx].kind === 'gold' || db.wallets[wIdx].savingsGoalId) {
           return { success: false, error: 'Không thể dùng ví vàng/ví quỹ làm nguồn trích — hãy chọn ví tiền' }
         }
-        const goalWallet = db.wallets.find(x => x.id === db.savings[idx].goalWalletId)
         if (isDeposit) {
           if (db.wallets[wIdx].balance < amount) return { success: false, error: 'Số dư ví không đủ để trích' }
           db.wallets[wIdx].balance -= amount
-          if (goalWallet) goalWallet.balance += amount
         } else {
-          if (goalWallet && goalWallet.balance < amount) return { success: false, error: 'Số dư ví quỹ không đủ để rút' }
           db.wallets[wIdx].balance += amount
-          if (goalWallet) goalWallet.balance -= amount
         }
         db.transactions.push({
           id: generateId(),
@@ -599,6 +595,16 @@ export const localDbMock = async (method: string, url: string, body?: any) => {
           date: new Date().toISOString().substring(0, 10),
           createdAt: new Date().toISOString()
         })
+      }
+      // Keep the goal wallet in sync regardless of whether a source/destination wallet was chosen
+      const goalWallet = db.wallets.find(x => x.id === db.savings[idx].goalWalletId)
+      if (goalWallet) {
+        if (isDeposit) {
+          goalWallet.balance += amount
+        } else {
+          if (goalWallet.balance < amount) return { success: false, error: 'Số dư ví quỹ không đủ để rút' }
+          goalWallet.balance -= amount
+        }
       }
       db.savings[idx].currentAmount += isDeposit ? amount : -amount
       db.savings[idx].updatedAt = new Date().toISOString()

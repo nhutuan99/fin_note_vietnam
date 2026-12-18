@@ -68,8 +68,24 @@ export async function settleUserAutoSaves(
     if (!w || w.balance < amount) continue
 
     w.balance -= amount
-    const goalWallet = wallets.find((x) => x.id === g.goalWalletId)
-    if (goalWallet) goalWallet.balance += amount
+    let goalWallet = wallets.find((x) => x.id === g.goalWalletId)
+    // Not migrated yet (the Savings page was never opened): create the wallet now so
+    // the deducted money always lands somewhere instead of vanishing.
+    if (!goalWallet) {
+      goalWallet = {
+        id: generateId(),
+        name: `Quỹ ${g.name}`,
+        balance: g.currentAmount || 0,
+        currency: 'VND',
+        icon: g.icon || '🎯',
+        color: g.color || '#10b981',
+        order: wallets.length,
+        savingsGoalId: g.id
+      }
+      wallets.push(goalWallet)
+      g.goalWalletId = goalWallet.id
+    }
+    goalWallet.balance += amount
     txs.push({
       id: generateId(),
       type: 'expense',

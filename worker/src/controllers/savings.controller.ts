@@ -195,7 +195,22 @@ export async function handleDepositSaving(userId: string, id: string, request: R
   if (idx === -1) return errorResponse('Saving goal not found', 404)
 
   const wallets = await getWallets(userId, env)
-  const goalWallet = wallets.find(w => w.id === savings[idx].goalWalletId)
+  let goalWallet = wallets.find(w => w.id === savings[idx].goalWalletId)
+  // The goal may not have been migrated yet (cron/settle could run before the Savings page was ever opened)
+  if (!goalWallet) {
+    goalWallet = {
+      id: generateId(),
+      name: `Quỹ ${savings[idx].name}`,
+      balance: savings[idx].currentAmount || 0,
+      currency: 'VND',
+      icon: savings[idx].icon || '🎯',
+      color: savings[idx].color || '#10b981',
+      order: wallets.length,
+      savingsGoalId: savings[idx].id
+    }
+    wallets.push(goalWallet)
+    savings[idx].goalWalletId = goalWallet.id
+  }
 
   // Source wallet: money is transferred out of it (never created out of thin air)
   if (walletId) {
@@ -206,7 +221,7 @@ export async function handleDepositSaving(userId: string, id: string, request: R
     }
     if (wallets[wIdx].balance < amount) return errorResponse('Số dư ví không đủ để trích')
     wallets[wIdx].balance -= amount
-    if (goalWallet) goalWallet.balance += amount
+    goalWallet.balance += amount
 
     const txs = (await getJSON<TransactionData[]>(env.SMART_NOTE_KV, TXS_KEY(userId))) || []
     txs.push({
@@ -221,6 +236,9 @@ export async function handleDepositSaving(userId: string, id: string, request: R
       createdAt: new Date().toISOString()
     })
     await putJSON(env.SMART_NOTE_KV, TXS_KEY(userId), txs)
+  } else {
+    // "Trích tiền ngoài" (no source wallet): the goal wallet must still track the balance
+    goalWallet.balance += amount
   }
 
   // Deposit
@@ -248,15 +266,30 @@ export async function handleWithdrawSaving(userId: string, id: string, request: 
   if (savings[idx].currentAmount < amount) return errorResponse('Not enough balance in saving goal')
 
   const wallets = await getWallets(userId, env)
-  const goalWallet = wallets.find(w => w.id === savings[idx].goalWalletId)
-  if (goalWallet && goalWallet.balance < amount) return errorResponse('Số dư ví quỹ không đủ để rút')
+  let goalWallet = wallets.find(w => w.id === savings[idx].goalWalletId)
+  // Not migrated yet: materialise the goal wallet from currentAmount, then check it
+  if (!goalWallet) {
+    goalWallet = {
+      id: generateId(),
+      name: `Quỹ ${savings[idx].name}`,
+      balance: savings[idx].currentAmount || 0,
+      currency: 'VND',
+      icon: savings[idx].icon || '🎯',
+      color: savings[idx].color || '#10b981',
+      order: wallets.length,
+      savingsGoalId: savings[idx].id
+    }
+    wallets.push(goalWallet)
+    savings[idx].goalWalletId = goalWallet.id
+  }
+  if (goalWallet.balance < amount) return errorResponse('Số dư ví quỹ không đủ để rút')
 
   if (walletId) {
     const wIdx = wallets.findIndex(w => w.id === walletId)
     if (wIdx === -1) return errorResponse('Wallet not found')
     if (wallets[wIdx].kind === 'gold') return errorResponse('Ví vàng không nhận giao dịch tiền')
     wallets[wIdx].balance += amount
-    if (goalWallet) goalWallet.balance -= amount
+    goalWallet.balance -= amount
 
     const txs = (await getJSON<TransactionData[]>(env.SMART_NOTE_KV, TXS_KEY(userId))) || []
     txs.push({
@@ -271,6 +304,9 @@ export async function handleWithdrawSaving(userId: string, id: string, request: 
       createdAt: new Date().toISOString()
     })
     await putJSON(env.SMART_NOTE_KV, TXS_KEY(userId), txs)
+  } else {
+    // "Rút ra ngoài" (no destination wallet): the goal wallet must still track the balance
+    goalWallet.balance -= amount
   }
 
   savings[idx].currentAmount -= amount
