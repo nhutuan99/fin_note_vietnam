@@ -368,7 +368,20 @@ async function getPaginated<T>(
   options?: { silent?: boolean }
 ): Promise<PaginatedApiResponse<T>> {
   const mock = await tryLocalMock('GET', url)
-  if (mock) return unwrapMock<PaginatedApiResponse<T>>(mock)
+  if (mock) {
+    // The mock's paginated envelope is flat: { success, data, total, page, limit }.
+    // Only unwrap the error case — unwrapping .data would lose total/page/limit.
+    if (mock.success === false) {
+      const errorMsg = mock.error || 'Request failed'
+      void import('@/stores/ui').then(({ useUiStore }) => {
+        try {
+          useUiStore().showToast('error', errorMsg)
+        } catch {}
+      })
+      throw new ApiError(errorMsg, 400, mock.data)
+    }
+    return mock as PaginatedApiResponse<T>
+  }
 
   const fullUrl = `${API_BASE}${url}`
   const silent = options?.silent
