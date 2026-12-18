@@ -1183,6 +1183,7 @@ export default {
     processing: 'Processing...',
     autoSaveNoAmount: 'No auto-save amount set yet — open the goal to set one',
     autoSaveQuickSuccess: 'Moved {amount} to {name}',
+    autoSettleToast: 'Automatically moved money into {n} savings goal(s) today',
     // AI Planner
     aiPlannerText: 'Let me calculate for you! How long do you want to take to reach this goal?',
     oneMonth: '1 Month',

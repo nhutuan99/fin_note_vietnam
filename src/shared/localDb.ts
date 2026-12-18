@@ -444,6 +444,39 @@ export const localDbMock = async (method: string, url: string, body?: any) => {
       return sendResponse(s)
     }
   }
+  if (path === '/api/savings/auto-save/settle' && method === 'POST') {
+    // Mirrors the worker's auto-save service: extract once per day per enabled goal.
+    // Guests have no cron, so this endpoint is the only place the deduction happens.
+    const today = new Date().toISOString().slice(0, 10)
+    const moneyWallets = db.wallets.filter(w => w.kind !== 'gold')
+    let settled = 0
+    for (const g of db.savings) {
+      if (!g.autoSaveEnabled || !g.autoSaveAmount || g.autoSaveAmount <= 0) continue
+      if (g.currentAmount >= g.targetAmount) continue
+      if (g.autoSaveLastRunAt && g.autoSaveLastRunAt.slice(0, 10) === today) continue
+      const w =
+        (g.autoSaveWalletId && moneyWallets.find(x => x.id === g.autoSaveWalletId)) || moneyWallets[0]
+      if (!w || w.balance < g.autoSaveAmount) continue
+      w.balance -= g.autoSaveAmount
+      db.transactions.push({
+        id: generateId(),
+        type: 'expense',
+        amount: g.autoSaveAmount,
+        category: 'saving',
+        note: `Trích tiền tự động vào quỹ: ${g.name}`,
+        walletId: w.id,
+        source: 'manual',
+        date: today,
+        createdAt: new Date().toISOString()
+      })
+      g.currentAmount += g.autoSaveAmount
+      g.autoSaveLastRunAt = new Date().toISOString()
+      g.updatedAt = g.autoSaveLastRunAt
+      settled++
+    }
+    if (settled) saveDb(db)
+    return sendResponse({ settled })
+  }
   if (path.startsWith('/api/savings/')) {
     const segments = path.split('/')
     const id = segments[3]

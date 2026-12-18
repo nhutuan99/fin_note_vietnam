@@ -1215,6 +1215,7 @@ export default {
     processing: 'Đang xử lý...',
     autoSaveNoAmount: 'Chưa đặt số tiền trích tự động — hãy mở quỹ để đặt số tiền',
     autoSaveQuickSuccess: 'Đã trích {amount} vào quỹ {name}',
+    autoSettleToast: 'Đã tự động trích tiền vào {n} quỹ tiết kiệm hôm nay',
     // AI Planner
     aiPlannerText: 'Mít tính toán giúp bạn nhé! Bạn muốn đạt mục tiêu này trong bao lâu?',
     oneMonth: '1 Tháng',

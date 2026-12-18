@@ -19,6 +19,16 @@ onMounted(async () => {
   await financeStore.fetchWallets()
   await savingsStore.migrateFromLocal()
   await savingsStore.fetch()
+  // Catch up on any daily auto-save extractions the user missed while the app was closed
+  try {
+    const settled = await savingsStore.settleDue()
+    if (settled > 0) {
+      await financeStore.fetchWallets()
+      ui.showToast('success', t('savings.autoSettleToast', { n: settled }))
+    }
+  } catch {
+    /* settlement is best-effort; the cron is the safety net */
+  }
 })
 
 const goals = computed(() => savingsStore.goals)
@@ -133,6 +143,16 @@ async function enableAutoSave() {
     autoSaveWalletId: autoSaveWalletId.value || undefined
   })
   showAutoSave.value = null
+  // First automatic deduction right away, then refresh wallets so the balance reflects it
+  try {
+    const settled = await savingsStore.settleDue()
+    await financeStore.fetchWallets()
+    if (settled > 0) {
+      ui.showToast('success', t('savings.autoSettleToast', { n: settled }))
+    }
+  } catch {
+    /* the cron will pick it up if this call fails */
+  }
 }
 
 async function disableAutoSave(id: string) {

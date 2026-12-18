@@ -62,6 +62,18 @@ export const useSavingsStore = defineStore('savings', () => {
     return res
   }
 
+  /**
+   * Runs the automatic daily extraction (wallet deduction happens server-side / guest mock).
+   * Returns how many goals were funded, and refreshes the local list when it happened.
+   */
+  async function settleDue(): Promise<number> {
+    const res = await httpClient.post<{ settled: number }>('/api/savings/auto-save/settle')
+    if (res && res.settled > 0) {
+      await fetch()
+    }
+    return res?.settled ?? 0
+  }
+
   // Migrate from local storage to API
   async function migrateFromLocal() {
     try {
@@ -94,6 +106,6 @@ export const useSavingsStore = defineStore('savings', () => {
 
   return { 
     goals, loading, totalSaved, totalTarget, 
-    fetch, create, update, remove, deposit, withdraw, migrateFromLocal 
+    fetch, create, update, remove, deposit, withdraw, settleDue, migrateFromLocal 
   }
 })

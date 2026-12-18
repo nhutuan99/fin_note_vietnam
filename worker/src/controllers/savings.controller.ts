@@ -1,9 +1,8 @@
-import { Env, SavingsGoalData, WalletData, TransactionData, NotificationData } from '../types'
+import { Env, SavingsGoalData, WalletData, TransactionData } from '../types'
 import { errorResponse, jsonResponse } from '../utils/response'
 import { generateId } from '../utils/crypto'
 import { getJSON, putJSON } from '../services/kv.service'
-
-const SAVINGS_KEY = (userId: string) => `users/${userId}/savings`
+import { SAVINGS_KEY, syncAutoSaveIndex, settleUserAutoSaves } from '../services/auto-save.service'
 
 export async function handleListSavings(userId: string, env: Env): Promise<Response> {
   const savings = (await getJSON<SavingsGoalData[]>(env.SMART_NOTE_KV, SAVINGS_KEY(userId))) || []
@@ -31,6 +30,7 @@ export async function handleCreateSaving(userId: string, request: Request, env: 
 
   savings.push(saving)
   await putJSON(env.SMART_NOTE_KV, SAVINGS_KEY(userId), savings)
+  await syncAutoSaveIndex(env, userId, savings)
   return jsonResponse({ success: true, data: saving }, 201)
 }
 
@@ -48,23 +48,9 @@ export async function handleUpdateSaving(userId: string, id: string, request: Re
   
   if (body.autoSaveEnabled !== undefined && body.autoSaveEnabled !== savings[idx].autoSaveEnabled) {
     savings[idx].autoSaveEnabled = !!body.autoSaveEnabled
-    // If auto save was just enabled, trigger a notification
-    if (body.autoSaveEnabled) {
-      const notifs = await getJSON<NotificationData[]>(env.SMART_NOTE_KV, `users/${userId}/notifications`) || []
-      notifs.unshift({
-        id: generateId(),
-        type: 'system',
-        title: `Tiết kiệm thông minh: ${savings[idx].name}`,
-        body: `Bạn đã bật trích tiền tự động. Bạn có muốn chuyển ${body.autoSaveAmount || 0} đ vào mục tiêu này ngay bây giờ không?`,
-        read: false,
-        createdAt: new Date().toISOString(),
-        meta: {
-          amount: body.autoSaveAmount || 0,
-          savingId: savings[idx].id
-        }
-      })
-      await putJSON(env.SMART_NOTE_KV, `users/${userId}/notifications`, notifs)
-    }
+    // No stamp here: a goal that has never run (no autoSaveLastRunAt) is due immediately,
+    // so the settle endpoint (called by the FE right after this) takes the first deduction.
+    // The daily cron is the safety net if the FE call never happens.
   }
 
   if (body.autoSaveAmount !== undefined) savings[idx].autoSaveAmount = body.autoSaveAmount
@@ -72,6 +58,7 @@ export async function handleUpdateSaving(userId: string, id: string, request: Re
 
   savings[idx].updatedAt = new Date().toISOString()
   await putJSON(env.SMART_NOTE_KV, SAVINGS_KEY(userId), savings)
+  await syncAutoSaveIndex(env, userId, savings)
 
   return jsonResponse({ success: true, data: savings[idx] })
 }
@@ -80,7 +67,17 @@ export async function handleDeleteSaving(userId: string, id: string, env: Env): 
   const savings = (await getJSON<SavingsGoalData[]>(env.SMART_NOTE_KV, SAVINGS_KEY(userId))) || []
   const filtered = savings.filter(s => s.id !== id)
   await putJSON(env.SMART_NOTE_KV, SAVINGS_KEY(userId), filtered)
+  await syncAutoSaveIndex(env, userId, filtered)
   return jsonResponse({ success: true })
+}
+
+/**
+ * Settles everything due for this user (first deduction after enabling, or days the cron missed).
+ * Called by the FE right after enabling auto-save and when the Savings view opens.
+ */
+export async function handleSettleAutoSaves(userId: string, env: Env): Promise<Response> {
+  const settled = await settleUserAutoSaves(env, userId, Date.now(), true)
+  return jsonResponse({ success: true, data: { settled: settled.length } })
 }
 
 export async function handleDepositSaving(userId: string, id: string, request: Request, env: Env): Promise<Response> {
@@ -127,6 +124,8 @@ export async function handleDepositSaving(userId: string, id: string, request: R
   // Deposit
   savings[idx].currentAmount += amount
   savings[idx].updatedAt = new Date().toISOString()
+  // A wallet-backed extraction is also proof the goal was funded today — the daily cron keys off this
+  if (walletId) savings[idx].autoSaveLastRunAt = new Date().toISOString()
   await putJSON(env.SMART_NOTE_KV, SAVINGS_KEY(userId), savings)
 
   return jsonResponse({ success: true, data: savings[idx] })

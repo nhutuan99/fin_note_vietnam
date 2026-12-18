@@ -67,7 +67,8 @@ import {
   handleUpdateSaving,
   handleDeleteSaving,
   handleDepositSaving,
-  handleWithdrawSaving
+  handleWithdrawSaving,
+  handleSettleAutoSaves
 } from './controllers/savings.controller'
 
 import {
@@ -148,6 +149,7 @@ import {
   handleSkipOccurrence
 } from './controllers/routine.controller'
 import { runRoutineSlot } from './services/routine.service'
+import { runAutoSaveCron } from './services/auto-save.service'
 import { runWeeklyReviewSlot } from './services/weekly-review.service'
 
 async function handleRequest(request: Request, env: Env): Promise<Response> {
@@ -433,9 +435,12 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
         if (request.method === 'DELETE') return handleDeleteRoutine(userId, routineMatch[1], env)
       }
 
-      // Finance: Savings
+      // ── Finance: Savings ──
       if (path === '/api/savings' && request.method === 'GET') {
         return handleListSavings(userId, env)
+      }
+      if (path === '/api/savings/auto-save/settle' && request.method === 'POST') {
+        return handleSettleAutoSaves(userId, env)
       }
       if (path === '/api/savings' && request.method === 'POST') {
         return handleCreateSaving(userId, request, env)
@@ -627,6 +632,9 @@ export default {
         runRoutineSlot(env, event.scheduledTime)
           .then((result) => console.log(result))
           .catch((err) => console.error('[Cron] Routines failed:', err)),
+        runAutoSaveCron(env, event.scheduledTime)
+          .then((result) => console.log(result))
+          .catch((err) => console.error('[Cron] Auto-save failed:', err)),
         runWeeklyReviewSlot(env, event.scheduledTime)
           .then((result) => console.log(result))
           .catch((err) => console.error('[Cron] Weekly review failed:', err))

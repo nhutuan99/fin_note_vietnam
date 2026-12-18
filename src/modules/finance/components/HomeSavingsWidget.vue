@@ -19,6 +19,15 @@ onMounted(async () => {
   if (savingsStore.goals.length === 0) {
     await savingsStore.fetch()
   }
+  // Catch up on today's automatic extraction so the widget reflects it right away
+  try {
+    const settled = await savingsStore.settleDue()
+    if (settled > 0) {
+      await financeStore.silentRefresh()
+    }
+  } catch {
+    /* best-effort; the Savings page / cron settle the rest */
+  }
 })
 
 // Find an active savings goal that is not fully funded

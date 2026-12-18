@@ -195,6 +195,8 @@ export interface SavingsGoalData {
   autoSaveEnabled?: boolean
   autoSaveAmount?: number
   autoSaveWalletId?: string
+  /** UTC instant of the last automatic daily extraction (cron + first-deduction set it) */
+  autoSaveLastRunAt?: string
   createdAt: string
   updatedAt: string
 }
