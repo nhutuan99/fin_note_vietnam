@@ -445,6 +445,8 @@ export default {
     deleteMessage: 'Bạn có chắc chắn muốn xóa ví này?\nCác giao dịch hiện tại sẽ không bị xóa.',
     deleteConfirm: 'Chắc chắn xóa',
     cannotSaveOrder: 'Không thể lưu thứ tự ví',
+    goalWalletBadge: 'Ví quỹ tiết kiệm',
+    goalWalletLocked: 'Ví quỹ thuộc mục tiêu tiết kiệm — hãy quản lý trong trang Mục tiêu tiết kiệm',
     pinDeleteTitle: 'Xác nhận xóa ví',
     pinDeleteMessage: 'Nhập mã PIN để xóa ví này',
     customLogo: 'Logo tuỳ chỉnh',
@@ -1216,6 +1218,7 @@ export default {
     autoSaveNoAmount: 'Chưa đặt số tiền trích tự động — hãy mở quỹ để đặt số tiền',
     autoSaveQuickSuccess: 'Đã trích {amount} vào quỹ {name}',
     autoSettleToast: 'Đã tự động trích tiền vào {n} quỹ tiết kiệm hôm nay',
+    goalWalletHint: 'Có ví riêng',
     // AI Planner
     aiPlannerText: 'Mít tính toán giúp bạn nhé! Bạn muốn đạt mục tiêu này trong bao lâu?',
     oneMonth: '1 Tháng',

@@ -5,7 +5,7 @@ import { useUiStore } from '@/stores/ui'
 import { useSavingsStore } from '@/stores/savings'
 import { useFinanceStore } from '@/stores/finance'
 import { formatVND } from '@/constants/finance'
-import { Plus, Trash2, Target, ArrowUpRight, ArrowDownRight, PartyPopper, X, Zap, Settings } from 'lucide-vue-next'
+import { Plus, Trash2, Target, ArrowUpRight, ArrowDownRight, PartyPopper, X, Zap, Settings, Wallet } from 'lucide-vue-next'
 import CurrencyInput from '@/components/ui/CurrencyInput.vue'
 import CustomDatePicker from '@/components/ui/CustomDatePicker.vue'
 import CustomSelect from '@/components/ui/CustomSelect.vue'
@@ -306,6 +306,7 @@ const depositWalletOptions = computed(() => [
             <div class="text-text-disabled text-[0.6875rem] flex items-center gap-1">
               <span v-if="daysLeft(g.deadline) !== null">{{ t('savings.daysLeft', { n: daysLeft(g.deadline) }) }}</span>
               <span v-if="g.autoSaveEnabled" class="text-accent flex items-center gap-0.5 ml-1"><Zap :size="10" /> Auto</span>
+              <span v-if="g.goalWalletId" class="flex items-center gap-0.5"><Wallet :size="10" /> {{ t('savings.goalWalletHint') }}</span>
             </div>
           </div>
           <button v-if="g.autoSaveEnabled" @click="openAutoSave(g.id)" class="text-text-tertiary hover:text-accent p-1 rounded hover:bg-bg-hover transition-all"><Settings :size="14" /></button>

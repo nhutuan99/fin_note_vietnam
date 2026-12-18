@@ -61,8 +61,8 @@ export const useFinanceStore = defineStore('finance', () => {
 
   const totalBalance = computed(() => wallets.value.reduce((sum, w) => sum + w.balance, 0))
 
-  /** Wallets that hold money — gold wallets can't take transactions, transfers or auto-saves */
-  const cashWallets = computed(() => wallets.value.filter((w) => w.kind !== 'gold'))
+  /** Wallets that hold spendable money — gold wallets can't take transactions, and savings-goal wallets mirror a goal's balance (managed from the Savings page) */
+  const cashWallets = computed(() => wallets.value.filter((w) => w.kind !== 'gold' && !w.savingsGoalId))
 
   // ── Gold price board (public data, shared by every gold wallet) ──
 

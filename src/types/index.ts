@@ -57,6 +57,8 @@ export interface Wallet {
   /** 'gold' wallets hold a quantity of gold; the server derives balance from the live price */
   kind?: 'cash' | 'gold'
   gold?: GoldHolding
+  /** Savings-goal wallet: mirrors a goal's currentAmount, edited via the Savings page only */
+  savingsGoalId?: string
   /** Price used for the current balance (response only, gold wallets) */
   goldPrice?: (GoldPriceItem & { updatedAt: string; source: string; stale: boolean }) | null
 }

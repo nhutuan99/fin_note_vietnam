@@ -23,7 +23,9 @@ export async function handleTelegramWebhook(request: Request, env: Env): Promise
   const wallets =
     (await getJSON<WalletData[]>(env.SMART_NOTE_KV, `users/${userId}/finance/wallets`)) || []
 
-  let walletId = wallets[0]?.id || ''
+  // Fallback wallet must be a real money wallet (not gold, not a savings-goal mirror)
+  const moneyWallets = wallets.filter((w) => w.kind !== 'gold' && !w.savingsGoalId)
+  let walletId = moneyWallets[0]?.id || wallets[0]?.id || ''
   if (wallet) {
     const found = wallets.find((w) => w.name.toLowerCase().includes(wallet.toLowerCase()))
     if (found) walletId = found.id
@@ -178,7 +180,9 @@ export async function handleNotificationWebhook(request: Request, env: Env): Pro
 
   // Match wallet by hint
   const wallets = (await getJSON<WalletData[]>(env.SMART_NOTE_KV, `users/${userId}/finance/wallets`)) || []
-  let walletId = wallets[0]?.id || ''
+  // Fallback wallet must be a real money wallet (not gold, not a savings-goal mirror)
+  const moneyWallets = wallets.filter((w) => w.kind !== 'gold' && !w.savingsGoalId)
+  let walletId = moneyWallets[0]?.id || wallets[0]?.id || ''
   if (parsed.walletHint) {
     const found = wallets.find(w => w.name.toLowerCase().includes(parsed.walletHint.toLowerCase()))
     if (found) walletId = found.id

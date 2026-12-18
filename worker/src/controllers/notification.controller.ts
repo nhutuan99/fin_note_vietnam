@@ -454,8 +454,9 @@ export async function processSmsTransaction(
   const wallets = (await getJSON<WalletData[]>(env.SMART_NOTE_KV, `users/${userId}/finance/wallets`)) || []
   const txs = (await getJSON<TransactionData[]>(env.SMART_NOTE_KV, `users/${userId}/finance/transactions`)) || []
 
-  // Gold wallets hold gold, not money — bank SMS never lands there
-  const cashWallets = wallets.filter(w => w.kind !== 'gold')
+  // Gold wallets hold gold, not money — bank SMS never lands there.
+  // Savings-goal wallets mirror a goal's balance; SMS must never touch them either.
+  const cashWallets = wallets.filter(w => w.kind !== 'gold' && !w.savingsGoalId)
   // ── Match wallet by bank name ──
   let walletId = cashWallets[0]?.id || ''
   if (parsed.bankName) {

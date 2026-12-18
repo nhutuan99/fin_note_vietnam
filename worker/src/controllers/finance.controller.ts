@@ -89,6 +89,17 @@ export async function handleUpdateWallet(
   if (idx === -1) return errorResponse('Wallet not found', 404)
 
   const body = (await request.json()) as any
+  if (wallets[idx].savingsGoalId) {
+    // Goal wallets are managed from the Savings page; only their display order may change here
+    const keys = Object.keys(body)
+    if (keys.length === 1 && typeof body.order === 'number') {
+      wallets[idx].order = body.order
+      await putJSON(env.SMART_NOTE_KV, `users/${userId}/finance/wallets`, wallets)
+      return jsonResponse({ success: true, data: valueGoldWallet(wallets[idx], null) })
+    }
+    return errorResponse('Ví quỹ thuộc mục tiêu tiết kiệm — hãy chỉnh sửa trong trang Mục tiêu tiết kiệm')
+  }
+
   // Whitelist editable fields only — prevent direct balance/id manipulation
   if (body.name !== undefined) wallets[idx].name = body.name
   if (body.currency !== undefined) wallets[idx].currency = body.currency
@@ -121,6 +132,10 @@ export async function handleDeleteWallet(
 ): Promise<Response> {
   const wallets =
     (await getJSON<WalletData[]>(env.SMART_NOTE_KV, `users/${userId}/finance/wallets`)) || []
+  const target = wallets.find((w) => w.id === walletId)
+  if (target?.savingsGoalId) {
+    return errorResponse('Ví quỹ thuộc mục tiêu tiết kiệm — hãy xóa mục tiêu trong trang Mục tiêu tiết kiệm')
+  }
   const filtered = wallets.filter((w) => w.id !== walletId)
   await putJSON(env.SMART_NOTE_KV, `users/${userId}/finance/wallets`, filtered)
   return jsonResponse({ success: true })

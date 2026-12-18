@@ -100,6 +100,8 @@ export interface WalletData {
   /** 'gold' wallets hold a quantity of gold; balance is derived from the live price */
   kind?: 'cash' | 'gold'
   gold?: GoldHolding
+  /** Savings-goal wallet: mirrors a goal's currentAmount, cannot be edited/deleted directly */
+  savingsGoalId?: string
 }
 
 export interface GoldHolding {
@@ -197,6 +199,8 @@ export interface SavingsGoalData {
   autoSaveWalletId?: string
   /** UTC instant of the last automatic daily extraction (cron + first-deduction set it) */
   autoSaveLastRunAt?: string
+  /** Dedicated wallet that holds this goal's money (visible in the wallet list) */
+  goalWalletId?: string
   createdAt: string
   updatedAt: string
 }

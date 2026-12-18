@@ -57,17 +57,19 @@ export async function settleUserAutoSaves(
     getJSON<TransactionData[]>(env.SMART_NOTE_KV, `users/${userId}/finance/transactions`).then((v) => v || [])
   ])
 
-  const money = wallets.filter((w) => w.kind !== 'gold')
+  const money = wallets.filter((w) => w.kind !== 'gold' && !w.savingsGoalId)
   const settled: SavingsGoalData[] = []
 
   for (const g of due) {
     const amount = g.autoSaveAmount!
-    // Configured source first (must still be a money wallet), otherwise fall back to the first cash wallet
+    // Configured source first (must still be a usable money wallet), otherwise fall back to the first cash wallet
     const w =
       (g.autoSaveWalletId && money.find((x) => x.id === g.autoSaveWalletId)) || money[0]
     if (!w || w.balance < amount) continue
 
     w.balance -= amount
+    const goalWallet = wallets.find((x) => x.id === g.goalWalletId)
+    if (goalWallet) goalWallet.balance += amount
     txs.push({
       id: generateId(),
       type: 'expense',

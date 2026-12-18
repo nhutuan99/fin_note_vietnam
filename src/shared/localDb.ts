@@ -422,8 +422,34 @@ export const localDbMock = async (method: string, url: string, body?: any) => {
   }
 
   // ── SAVINGS ──
+  // Guest mirror of the worker's savings controller: every goal owns a real wallet
+  // (goalWalletId ↔ wallet.savingsGoalId) so deposits move money instead of destroying it.
+  const ensureGoalWallets = () => {
+    let created = false
+    for (const g of db.savings) {
+      if (g.goalWalletId) continue
+      const wallet = {
+        id: generateId(),
+        name: `Quỹ ${g.name}`,
+        balance: g.currentAmount || 0,
+        currency: 'VND',
+        icon: g.icon || '🎯',
+        color: g.color || '#10b981',
+        order: db.wallets.length,
+        savingsGoalId: g.id
+      }
+      db.wallets.push(wallet as any)
+      g.goalWalletId = wallet.id
+      created = true
+    }
+    if (created) saveDb(db)
+  }
+
   if (path === '/api/savings') {
-    if (method === 'GET') return sendResponse(db.savings)
+    if (method === 'GET') {
+      ensureGoalWallets()
+      return sendResponse(db.savings)
+    }
     if (method === 'POST') {
       const s: SavingsGoalData = {
         id: generateId(),
@@ -439,6 +465,18 @@ export const localDbMock = async (method: string, url: string, body?: any) => {
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
       }
+      const goalWallet = {
+        id: generateId(),
+        name: `Quỹ ${s.name}`,
+        balance: 0,
+        currency: 'VND',
+        icon: s.icon,
+        color: s.color,
+        order: db.wallets.length,
+        savingsGoalId: s.id
+      }
+      db.wallets.push(goalWallet as any)
+      s.goalWalletId = goalWallet.id
       db.savings.push(s)
       saveDb(db)
       return sendResponse(s)
@@ -448,7 +486,8 @@ export const localDbMock = async (method: string, url: string, body?: any) => {
     // Mirrors the worker's auto-save service: extract once per day per enabled goal.
     // Guests have no cron, so this endpoint is the only place the deduction happens.
     const today = new Date().toISOString().slice(0, 10)
-    const moneyWallets = db.wallets.filter(w => w.kind !== 'gold')
+    ensureGoalWallets()
+    const moneyWallets = db.wallets.filter(w => w.kind !== 'gold' && !w.savingsGoalId)
     let settled = 0
     for (const g of db.savings) {
       if (!g.autoSaveEnabled || !g.autoSaveAmount || g.autoSaveAmount <= 0) continue
@@ -458,6 +497,8 @@ export const localDbMock = async (method: string, url: string, body?: any) => {
         (g.autoSaveWalletId && moneyWallets.find(x => x.id === g.autoSaveWalletId)) || moneyWallets[0]
       if (!w || w.balance < g.autoSaveAmount) continue
       w.balance -= g.autoSaveAmount
+      const goalWallet = db.wallets.find(x => x.id === g.goalWalletId)
+      if (goalWallet) goalWallet.balance += g.autoSaveAmount
       db.transactions.push({
         id: generateId(),
         type: 'expense',
@@ -492,7 +533,33 @@ export const localDbMock = async (method: string, url: string, body?: any) => {
       return sendResponse(null)
     }
     if (method === 'DELETE' && !action) {
+      const goal = db.savings.find(s => s.id === id)
       db.savings = db.savings.filter(s => s.id !== id)
+      // The goal's wallet disappears with it; its balance returns to the first money wallet
+      if (goal?.goalWalletId) {
+        const wIdx = db.wallets.findIndex(w => w.id === goal.goalWalletId)
+        if (wIdx !== -1) {
+          const balance = db.wallets[wIdx].balance
+          db.wallets.splice(wIdx, 1)
+          if (balance > 0) {
+            const target = db.wallets.find(w => w.kind !== 'gold' && !w.savingsGoalId)
+            if (target) {
+              target.balance += balance
+              db.transactions.push({
+                id: generateId(),
+                type: 'income',
+                amount: balance,
+                category: 'saving_withdraw',
+                note: `Hoàn quỹ đã xóa: ${goal.name}`,
+                walletId: target.id,
+                source: 'manual',
+                date: new Date().toISOString().substring(0, 10),
+                createdAt: new Date().toISOString()
+              })
+            }
+          }
+        }
+      }
       saveDb(db)
       return sendResponse({ success: true })
     }
@@ -508,14 +575,18 @@ export const localDbMock = async (method: string, url: string, body?: any) => {
         // A missing wallet must fail the whole operation — mirroring the worker's
         // 'Wallet not found' — otherwise the guest goal would gain money from nothing.
         if (wIdx === -1) return { success: false, error: 'Không tìm thấy ví' }
-        if (db.wallets[wIdx].kind === 'gold') {
-          return { success: false, error: 'Ví vàng không ghi giao dịch tiền — hãy chọn ví tiền cho Auto-Save' }
+        if (db.wallets[wIdx].kind === 'gold' || db.wallets[wIdx].savingsGoalId) {
+          return { success: false, error: 'Không thể dùng ví vàng/ví quỹ làm nguồn trích — hãy chọn ví tiền' }
         }
+        const goalWallet = db.wallets.find(x => x.id === db.savings[idx].goalWalletId)
         if (isDeposit) {
           if (db.wallets[wIdx].balance < amount) return { success: false, error: 'Số dư ví không đủ để trích' }
           db.wallets[wIdx].balance -= amount
+          if (goalWallet) goalWallet.balance += amount
         } else {
+          if (goalWallet && goalWallet.balance < amount) return { success: false, error: 'Số dư ví quỹ không đủ để rút' }
           db.wallets[wIdx].balance += amount
+          if (goalWallet) goalWallet.balance -= amount
         }
         db.transactions.push({
           id: generateId(),

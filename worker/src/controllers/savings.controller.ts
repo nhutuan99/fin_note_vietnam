@@ -4,7 +4,65 @@ import { generateId } from '../utils/crypto'
 import { getJSON, putJSON } from '../services/kv.service'
 import { SAVINGS_KEY, syncAutoSaveIndex, settleUserAutoSaves } from '../services/auto-save.service'
 
+const WALLETS_KEY = (userId: string) => `users/${userId}/finance/wallets`
+const TXS_KEY = (userId: string) => `users/${userId}/finance/transactions`
+
+/**
+ * Every savings goal owns a real wallet (`goalWalletId` ↔ `wallet.savingsGoalId`).
+ * Deposits move money from the source wallet INTO the goal wallet, withdrawals the
+ * other way — so the user's total balance stays intact while saving; the money just
+ * lives in a dedicated account. `currentAmount` mirrors the goal wallet's balance.
+ */
+async function getWallets(userId: string, env: Env): Promise<WalletData[]> {
+  return (await getJSON<WalletData[]>(env.SMART_NOTE_KV, WALLETS_KEY(userId))) || []
+}
+
+/** Creates the goal's wallet (empty) and links it to the goal; returns both saved. */
+async function createGoalWallet(userId: string, env: Env, goal: SavingsGoalData): Promise<WalletData> {
+  const wallets = await getWallets(userId, env)
+  const wallet: WalletData = {
+    id: generateId(),
+    name: `Quỹ ${goal.name}`,
+    balance: 0,
+    currency: 'VND',
+    icon: goal.icon || '🎯',
+    color: goal.color || '#10b981',
+    order: wallets.length,
+    savingsGoalId: goal.id
+  }
+  wallets.push(wallet)
+  goal.goalWalletId = wallet.id
+  await putJSON(env.SMART_NOTE_KV, WALLETS_KEY(userId), wallets)
+  return wallet
+}
+
+/** Back-fills wallets for goals created before this feature (idempotent per goal). */
+export async function ensureGoalWallets(userId: string, env: Env): Promise<void> {
+  const savings = (await getJSON<SavingsGoalData[]>(env.SMART_NOTE_KV, SAVINGS_KEY(userId))) || []
+  const missing = savings.filter((g) => !g.goalWalletId)
+  if (!missing.length) return
+  const wallets = await getWallets(userId, env)
+  for (const g of missing) {
+    const wallet: WalletData = {
+      id: generateId(),
+      name: `Quỹ ${g.name}`,
+      balance: g.currentAmount || 0,
+      currency: 'VND',
+      icon: g.icon || '🎯',
+      color: g.color || '#10b981',
+      order: wallets.length,
+      savingsGoalId: g.id
+    }
+    wallets.push(wallet)
+    g.goalWalletId = wallet.id
+  }
+  await putJSON(env.SMART_NOTE_KV, WALLETS_KEY(userId), wallets)
+  await putJSON(env.SMART_NOTE_KV, SAVINGS_KEY(userId), savings)
+}
+
 export async function handleListSavings(userId: string, env: Env): Promise<Response> {
+  // Lazy migration: old goals get their dedicated wallet the first time the list is read
+  await ensureGoalWallets(userId, env)
   const savings = (await getJSON<SavingsGoalData[]>(env.SMART_NOTE_KV, SAVINGS_KEY(userId))) || []
   return jsonResponse({ success: true, data: savings })
 }
@@ -28,6 +86,7 @@ export async function handleCreateSaving(userId: string, request: Request, env: 
     updatedAt: new Date().toISOString()
   }
 
+  await createGoalWallet(userId, env, saving)
   savings.push(saving)
   await putJSON(env.SMART_NOTE_KV, SAVINGS_KEY(userId), savings)
   await syncAutoSaveIndex(env, userId, savings)
@@ -45,7 +104,7 @@ export async function handleUpdateSaving(userId: string, id: string, request: Re
   if (body.color !== undefined) savings[idx].color = body.color
   if (body.targetAmount !== undefined) savings[idx].targetAmount = body.targetAmount
   if (body.deadline !== undefined) savings[idx].deadline = body.deadline
-  
+
   if (body.autoSaveEnabled !== undefined && body.autoSaveEnabled !== savings[idx].autoSaveEnabled) {
     savings[idx].autoSaveEnabled = !!body.autoSaveEnabled
     // No stamp here: a goal that has never run (no autoSaveLastRunAt) is due immediately,
@@ -60,14 +119,58 @@ export async function handleUpdateSaving(userId: string, id: string, request: Re
   await putJSON(env.SMART_NOTE_KV, SAVINGS_KEY(userId), savings)
   await syncAutoSaveIndex(env, userId, savings)
 
+  // Keep the goal wallet's label in sync (icon/name/color)
+  if (body.name !== undefined || body.icon !== undefined || body.color !== undefined) {
+    const wallets = await getWallets(userId, env)
+    const w = wallets.find((x) => x.id === savings[idx].goalWalletId)
+    if (w) {
+      if (body.name !== undefined) w.name = `Quỹ ${savings[idx].name}`
+      if (body.icon !== undefined) w.icon = savings[idx].icon
+      if (body.color !== undefined) w.color = savings[idx].color
+      await putJSON(env.SMART_NOTE_KV, WALLETS_KEY(userId), wallets)
+    }
+  }
+
   return jsonResponse({ success: true, data: savings[idx] })
 }
 
 export async function handleDeleteSaving(userId: string, id: string, env: Env): Promise<Response> {
   const savings = (await getJSON<SavingsGoalData[]>(env.SMART_NOTE_KV, SAVINGS_KEY(userId))) || []
+  const goal = savings.find(s => s.id === id)
   const filtered = savings.filter(s => s.id !== id)
   await putJSON(env.SMART_NOTE_KV, SAVINGS_KEY(userId), filtered)
   await syncAutoSaveIndex(env, userId, filtered)
+
+  // The goal's wallet disappears with it; its remaining balance is returned to the first
+  // money wallet so deleting a goal never destroys money.
+  if (goal?.goalWalletId) {
+    const wallets = await getWallets(userId, env)
+    const wIdx = wallets.findIndex(w => w.id === goal.goalWalletId)
+    if (wIdx !== -1) {
+      const balance = wallets[wIdx].balance
+      wallets.splice(wIdx, 1)
+      if (balance > 0) {
+        const target = wallets.find(w => w.kind !== 'gold' && !w.savingsGoalId)
+        if (target) {
+          target.balance += balance
+          const txs = (await getJSON<TransactionData[]>(env.SMART_NOTE_KV, TXS_KEY(userId))) || []
+          txs.push({
+            id: generateId(),
+            type: 'income',
+            amount: balance,
+            category: 'saving_withdraw',
+            note: `Hoàn quỹ đã xóa: ${goal.name}`,
+            walletId: target.id,
+            source: 'manual',
+            date: new Date().toISOString().substring(0, 10),
+            createdAt: new Date().toISOString()
+          })
+          await putJSON(env.SMART_NOTE_KV, TXS_KEY(userId), txs)
+        }
+      }
+      await putJSON(env.SMART_NOTE_KV, WALLETS_KEY(userId), wallets)
+    }
+  }
   return jsonResponse({ success: true })
 }
 
@@ -91,34 +194,33 @@ export async function handleDepositSaving(userId: string, id: string, request: R
   const idx = savings.findIndex(s => s.id === id)
   if (idx === -1) return errorResponse('Saving goal not found', 404)
 
-  // Sub wallet
-  if (walletId) {
-    const wallets = (await getJSON<WalletData[]>(env.SMART_NOTE_KV, `users/${userId}/finance/wallets`)) || []
-    const wIdx = wallets.findIndex(w => w.id === walletId)
-    if (wIdx !== -1) {
-      if (wallets[wIdx].kind === 'gold') {
-        return errorResponse('Ví vàng không ghi giao dịch tiền — hãy chọn ví tiền cho Auto-Save')
-      }
-      if (wallets[wIdx].balance < amount) return errorResponse('Số dư ví không đủ để trích')
-      wallets[wIdx].balance -= amount
-      await putJSON(env.SMART_NOTE_KV, `users/${userId}/finance/wallets`, wallets)
+  const wallets = await getWallets(userId, env)
+  const goalWallet = wallets.find(w => w.id === savings[idx].goalWalletId)
 
-      const txs = (await getJSON<TransactionData[]>(env.SMART_NOTE_KV, `users/${userId}/finance/transactions`)) || []
-      txs.push({
-        id: generateId(),
-        type: 'expense',
-        amount: amount,
-        category: 'saving',
-        note: `Trích tiền vào quỹ: ${savings[idx].name}`,
-        walletId,
-        source: 'manual',
-        date: new Date().toISOString().substring(0, 10),
-        createdAt: new Date().toISOString()
-      })
-      await putJSON(env.SMART_NOTE_KV, `users/${userId}/finance/transactions`, txs)
-    } else {
-      return errorResponse('Wallet not found')
+  // Source wallet: money is transferred out of it (never created out of thin air)
+  if (walletId) {
+    const wIdx = wallets.findIndex(w => w.id === walletId)
+    if (wIdx === -1) return errorResponse('Wallet not found')
+    if (wallets[wIdx].kind === 'gold' || wallets[wIdx].savingsGoalId) {
+      return errorResponse('Không thể dùng ví vàng/ví quỹ làm nguồn trích — hãy chọn ví tiền')
     }
+    if (wallets[wIdx].balance < amount) return errorResponse('Số dư ví không đủ để trích')
+    wallets[wIdx].balance -= amount
+    if (goalWallet) goalWallet.balance += amount
+
+    const txs = (await getJSON<TransactionData[]>(env.SMART_NOTE_KV, TXS_KEY(userId))) || []
+    txs.push({
+      id: generateId(),
+      type: 'expense',
+      amount: amount,
+      category: 'saving',
+      note: `Trích tiền vào quỹ: ${savings[idx].name}`,
+      walletId,
+      source: 'manual',
+      date: new Date().toISOString().substring(0, 10),
+      createdAt: new Date().toISOString()
+    })
+    await putJSON(env.SMART_NOTE_KV, TXS_KEY(userId), txs)
   }
 
   // Deposit
@@ -127,6 +229,7 @@ export async function handleDepositSaving(userId: string, id: string, request: R
   // A wallet-backed extraction is also proof the goal was funded today — the daily cron keys off this
   if (walletId) savings[idx].autoSaveLastRunAt = new Date().toISOString()
   await putJSON(env.SMART_NOTE_KV, SAVINGS_KEY(userId), savings)
+  await putJSON(env.SMART_NOTE_KV, WALLETS_KEY(userId), wallets)
 
   return jsonResponse({ success: true, data: savings[idx] })
 }
@@ -134,7 +237,7 @@ export async function handleDepositSaving(userId: string, id: string, request: R
 export async function handleWithdrawSaving(userId: string, id: string, request: Request, env: Env): Promise<Response> {
   const body = (await request.json()) as any
   const amount = body.amount
-  const walletId = body.walletId 
+  const walletId = body.walletId
 
   if (!amount || amount <= 0) return errorResponse('Invalid amount')
 
@@ -144,34 +247,36 @@ export async function handleWithdrawSaving(userId: string, id: string, request: 
 
   if (savings[idx].currentAmount < amount) return errorResponse('Not enough balance in saving goal')
 
-  if (walletId) {
-    const wallets = (await getJSON<WalletData[]>(env.SMART_NOTE_KV, `users/${userId}/finance/wallets`)) || []
-    const wIdx = wallets.findIndex(w => w.id === walletId)
-    if (wIdx !== -1) {
-      wallets[wIdx].balance += amount
-      await putJSON(env.SMART_NOTE_KV, `users/${userId}/finance/wallets`, wallets)
+  const wallets = await getWallets(userId, env)
+  const goalWallet = wallets.find(w => w.id === savings[idx].goalWalletId)
+  if (goalWallet && goalWallet.balance < amount) return errorResponse('Số dư ví quỹ không đủ để rút')
 
-      const txs = (await getJSON<TransactionData[]>(env.SMART_NOTE_KV, `users/${userId}/finance/transactions`)) || []
-      txs.push({
-        id: generateId(),
-        type: 'income',
-        amount: amount,
-        category: 'saving_withdraw',
-        note: `Rút tiền từ quỹ: ${savings[idx].name}`,
-        walletId,
-        source: 'manual',
-        date: new Date().toISOString().substring(0, 10),
-        createdAt: new Date().toISOString()
-      })
-      await putJSON(env.SMART_NOTE_KV, `users/${userId}/finance/transactions`, txs)
-    } else {
-       return errorResponse('Wallet not found')
-    }
+  if (walletId) {
+    const wIdx = wallets.findIndex(w => w.id === walletId)
+    if (wIdx === -1) return errorResponse('Wallet not found')
+    if (wallets[wIdx].kind === 'gold') return errorResponse('Ví vàng không nhận giao dịch tiền')
+    wallets[wIdx].balance += amount
+    if (goalWallet) goalWallet.balance -= amount
+
+    const txs = (await getJSON<TransactionData[]>(env.SMART_NOTE_KV, TXS_KEY(userId))) || []
+    txs.push({
+      id: generateId(),
+      type: 'income',
+      amount: amount,
+      category: 'saving_withdraw',
+      note: `Rút tiền từ quỹ: ${savings[idx].name}`,
+      walletId,
+      source: 'manual',
+      date: new Date().toISOString().substring(0, 10),
+      createdAt: new Date().toISOString()
+    })
+    await putJSON(env.SMART_NOTE_KV, TXS_KEY(userId), txs)
   }
 
   savings[idx].currentAmount -= amount
   savings[idx].updatedAt = new Date().toISOString()
   await putJSON(env.SMART_NOTE_KV, SAVINGS_KEY(userId), savings)
+  await putJSON(env.SMART_NOTE_KV, WALLETS_KEY(userId), wallets)
 
   return jsonResponse({ success: true, data: savings[idx] })
 }

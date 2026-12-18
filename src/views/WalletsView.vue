@@ -4,7 +4,7 @@ import { useFinanceStore } from '@/stores/finance'
 import { formatVND, formatVNDShort } from '@/constants/finance'
 import { getWalletBrand } from '@/constants/walletBrands'
 import { httpClient } from '@/shared/api/httpClient'
-import { Plus, Trash2, Edit3, X, Check, GripVertical, Link, Upload, Image as ImageIcon, Wallet as WalletIcon, Coins } from 'lucide-vue-next'
+import { Plus, Trash2, Edit3, X, Check, GripVertical, Link, Upload, Image as ImageIcon, Wallet as WalletIcon, Coins, Target } from 'lucide-vue-next'
 import GoldHoldingEditor from '@/modules/finance/components/GoldHoldingEditor.vue'
 import { formatGoldQty } from '@/shared/utils/gold'
 import PinDialog from '@/components/ui/PinDialog.vue'
@@ -187,6 +187,11 @@ async function addWallet() {
 }
 
 async function requestDelete(id: string) {
+  const w = finance.wallets.find((x) => x.id === id)
+  if (w?.savingsGoalId) {
+    ui.showToast('warning', t('wallets.goalWalletLocked'))
+    return
+  }
   if (hasPin.value) {
     pendingDeleteId.value = id
     showPinDialog.value = true
@@ -549,7 +554,10 @@ function onDragEnd() {
 
           <div class="min-w-0 flex-1">
             <div class="wrap-break-word text-sm leading-snug font-semibold">{{ w.name }}</div>
-            <div v-if="w.kind === 'gold'" class="text-text-tertiary min-w-0 wrap-break-word text-[0.6875rem]">
+            <div v-if="w.savingsGoalId" class="text-accent flex items-center gap-1 text-[0.6875rem] font-semibold">
+              <Target :size="11" /> {{ t('wallets.goalWalletBadge') }}
+            </div>
+            <div v-else-if="w.kind === 'gold'" class="text-text-tertiary min-w-0 wrap-break-word text-[0.6875rem]">
               <span class="text-text-secondary font-medium">{{ goldQtyLabel(w) }}</span>
               <template v-if="w.goldPrice">
                 · {{ t('wallets.goldPerChi', { price: formatVNDShort(w.goldPrice.buy) }) }}
@@ -600,7 +608,12 @@ function onDragEnd() {
             >
               <Edit3 :size="16" />
             </button>
-            <button v-else @click="startEdit(w.id, w.balance)" class="text-text-tertiary hover:text-text-primary hover:bg-bg-hover rounded p-2 transition-all duration-150 touch-target" :title="t('wallets.editBalance')">
+            <button
+              v-else-if="!w.savingsGoalId"
+              @click="startEdit(w.id, w.balance)"
+              class="text-text-tertiary hover:text-text-primary hover:bg-bg-hover rounded p-2 transition-all duration-150 touch-target"
+              :title="t('wallets.editBalance')"
+            >
               <Edit3 :size="16" />
             </button>
             <button @click="requestDelete(w.id)" class="text-text-tertiary hover:text-error hover:bg-bg-hover rounded p-2 transition-all duration-150 touch-target" :title="t('wallets.deleteWallet')">

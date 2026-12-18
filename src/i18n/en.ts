@@ -432,6 +432,8 @@ export default {
     deleteMessage: 'Are you sure you want to delete this wallet?\nExisting transactions will not be removed.',
     deleteConfirm: 'Yes, Delete',
     cannotSaveOrder: 'Cannot save wallet order',
+    goalWalletBadge: 'Savings goal wallet',
+    goalWalletLocked: 'This wallet belongs to a savings goal — manage it on the Savings page',
     pinDeleteTitle: 'Confirm Wallet Deletion',
     pinDeleteMessage: 'Enter your PIN to delete this wallet',
     customLogo: 'Custom Logo',
@@ -1184,6 +1186,7 @@ export default {
     autoSaveNoAmount: 'No auto-save amount set yet — open the goal to set one',
     autoSaveQuickSuccess: 'Moved {amount} to {name}',
     autoSettleToast: 'Automatically moved money into {n} savings goal(s) today',
+    goalWalletHint: 'Has its own wallet',
     // AI Planner
     aiPlannerText: 'Let me calculate for you! How long do you want to take to reach this goal?',
     oneMonth: '1 Month',
