@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useSavingsStore } from '@/stores/savings'
 import { useFinanceStore } from '@/stores/finance'
+import { useUiStore } from '@/stores/ui'
 import { formatVND } from '@/constants/finance'
 import { Target, Zap, ArrowRight } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
@@ -11,6 +12,7 @@ const { t } = useI18n()
 const savingsStore = useSavingsStore()
 const router = useRouter()
 const financeStore = useFinanceStore()
+const ui = useUiStore()
 const loading = ref(false)
 
 onMounted(async () => {
@@ -21,21 +23,51 @@ onMounted(async () => {
 
 // Find an active savings goal that is not fully funded
 const suggestedGoal = computed(() => {
-  return savingsStore.goals.find(g => g.currentAmount < g.targetAmount && g.autoSaveEnabled) || 
+  return savingsStore.goals.find(g => g.currentAmount < g.targetAmount && g.autoSaveEnabled) ||
          savingsStore.goals.find(g => g.currentAmount < g.targetAmount)
 })
 
 async function quickSave() {
-  if (!suggestedGoal.value) return
+  if (!suggestedGoal.value || loading.value) return
   const g = suggestedGoal.value
   const amount = g.autoSaveAmount || 0
+  if (amount <= 0) {
+    // Shouldn't happen — the button only renders with a positive amount — but never fail silently
+    ui.showToast('warning', t('savings.autoSaveNoAmount'))
+    return
+  }
+
+  // The configured source wallet may have been deleted since auto-save was set up.
+  // Fetch wallets when the list is empty or the stored id is unknown, so we can fall back.
+  const storedWallet = g.autoSaveWalletId
+    ? financeStore.cashWallets.find(w => w.id === g.autoSaveWalletId)
+    : undefined
+  if (!storedWallet && (financeStore.cashWallets.length === 0 || g.autoSaveWalletId)) {
+    try {
+      await financeStore.fetchWallets()
+    } catch {
+      ui.showToast('error', t('savings.depositError'))
+      return
+    }
+  }
+
   const walletId = g.autoSaveWalletId || financeStore.cashWallets[0]?.id
-  
-  if (!walletId || amount <= 0) return // Need a wallet and positive amount
+  if (!walletId) {
+    ui.showToast('error', t('savings.depositNoWallet'))
+    return
+  }
 
   loading.value = true
   try {
-    await savingsStore.deposit(g.id, amount, walletId)
+    // httpClient throws on failure (incl. insufficient balance) and toasts the server error
+    const res = await savingsStore.deposit(g.id, amount, walletId)
+    if (res) {
+      ui.showToast('success', t('savings.autoSaveQuickSuccess', { amount: formatVND(amount), name: g.name }))
+      // Refresh wallet balances + monthly stats so the deduction is visible right away
+      await financeStore.silentRefresh()
+    }
+  } catch (err) {
+    ui.showToast('error', err instanceof Error && err.message ? err.message : t('savings.depositError'))
   } finally {
     loading.value = false
   }

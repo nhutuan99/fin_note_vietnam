@@ -36,6 +36,24 @@ async function tryLocalMock(method: string, url: string, body?: any): Promise<an
   return null
 }
 
+/**
+ * The guest mock returns the raw `{ success, data, error }` envelope, so it must be
+ * unwrapped exactly like a worker response: `success: false` has to throw and toast,
+ * otherwise callers see a fake "successful" deposit with `undefined` data.
+ */
+function unwrapMock<T>(mock: any): T {
+  if (mock && mock.success === false) {
+    const errorMsg = mock.error || 'Request failed'
+    void import('@/stores/ui').then(({ useUiStore }) => {
+      try {
+        useUiStore().showToast('error', errorMsg)
+      } catch {}
+    })
+    throw new ApiError(errorMsg, 400, mock.data)
+  }
+  return mock.data as T
+}
+
 // ── 401 handling state ────────────────────────────────────────────────────────
 
 let _router: Router | null = null
@@ -235,7 +253,7 @@ async function handleResponse<T>(
 
 async function get<T>(url: string, options?: { silent?: boolean }): Promise<T> {
   const mock = await tryLocalMock('GET', url)
-  if (mock) return mock.data as T
+  if (mock) return unwrapMock<T>(mock)
 
   const isExternal = url.startsWith('http')
   const fullUrl = isExternal ? url : `${API_BASE}${url}`
@@ -260,7 +278,7 @@ async function get<T>(url: string, options?: { silent?: boolean }): Promise<T> {
 
 async function post<T>(url: string, body?: unknown, options?: { silent?: boolean }): Promise<T> {
   const mock = await tryLocalMock('POST', url, body)
-  if (mock) return mock.data as T
+  if (mock) return unwrapMock<T>(mock)
 
   const isExternal = url.startsWith('http')
   const fullUrl = isExternal ? url : `${API_BASE}${url}`
@@ -292,7 +310,7 @@ async function put<T>(
   options?: { silent?: boolean; keepalive?: boolean }
 ): Promise<T> {
   const mock = await tryLocalMock('PUT', url, body)
-  if (mock) return mock.data as T
+  if (mock) return unwrapMock<T>(mock)
 
   const isExternal = url.startsWith('http')
   const fullUrl = isExternal ? url : `${API_BASE}${url}`
@@ -321,7 +339,7 @@ async function put<T>(
 
 async function del(url: string): Promise<void> {
   const mock = await tryLocalMock('DELETE', url)
-  if (mock) return mock.data as void
+  if (mock) return unwrapMock<void>(mock)
 
   const isExternal = url.startsWith('http')
   const fullUrl = isExternal ? url : `${API_BASE}${url}`
@@ -350,7 +368,7 @@ async function getPaginated<T>(
   options?: { silent?: boolean }
 ): Promise<PaginatedApiResponse<T>> {
   const mock = await tryLocalMock('GET', url)
-  if (mock) return mock as PaginatedApiResponse<T>
+  if (mock) return unwrapMock<PaginatedApiResponse<T>>(mock)
 
   const fullUrl = `${API_BASE}${url}`
   const silent = options?.silent

@@ -472,25 +472,29 @@ export const localDbMock = async (method: string, url: string, body?: any) => {
 
       if (walletId) {
         const wIdx = db.wallets.findIndex(w => w.id === walletId)
-        if (wIdx !== -1) {
-          if (isDeposit) {
-            if (db.wallets[wIdx].balance < amount) return { success: false, error: 'Số dư ví không đủ để trích' }
-            db.wallets[wIdx].balance -= amount
-          } else {
-            db.wallets[wIdx].balance += amount
-          }
-          db.transactions.push({
-            id: generateId(),
-            type: isDeposit ? 'expense' : 'income',
-            amount,
-            category: isDeposit ? 'saving' : 'saving_withdraw',
-            note: isDeposit ? `Trích tiền vào quỹ: ${db.savings[idx].name}` : `Rút tiền từ quỹ: ${db.savings[idx].name}`,
-            walletId,
-            source: 'manual',
-            date: new Date().toISOString().substring(0, 10),
-            createdAt: new Date().toISOString()
-          })
+        // A missing wallet must fail the whole operation — mirroring the worker's
+        // 'Wallet not found' — otherwise the guest goal would gain money from nothing.
+        if (wIdx === -1) return { success: false, error: 'Không tìm thấy ví' }
+        if (db.wallets[wIdx].kind === 'gold') {
+          return { success: false, error: 'Ví vàng không ghi giao dịch tiền — hãy chọn ví tiền cho Auto-Save' }
         }
+        if (isDeposit) {
+          if (db.wallets[wIdx].balance < amount) return { success: false, error: 'Số dư ví không đủ để trích' }
+          db.wallets[wIdx].balance -= amount
+        } else {
+          db.wallets[wIdx].balance += amount
+        }
+        db.transactions.push({
+          id: generateId(),
+          type: isDeposit ? 'expense' : 'income',
+          amount,
+          category: isDeposit ? 'saving' : 'saving_withdraw',
+          note: isDeposit ? `Trích tiền vào quỹ: ${db.savings[idx].name}` : `Rút tiền từ quỹ: ${db.savings[idx].name}`,
+          walletId,
+          source: 'manual',
+          date: new Date().toISOString().substring(0, 10),
+          createdAt: new Date().toISOString()
+        })
       }
       db.savings[idx].currentAmount += isDeposit ? amount : -amount
       db.savings[idx].updatedAt = new Date().toISOString()

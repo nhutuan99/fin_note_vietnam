@@ -70,19 +70,26 @@ function handleLogout() {
 // ─── Auto-Save Action ────────────────────────────────────────────────────────
 const actionLoading = ref<string | null>(null)
 async function handleAutoSaveApprove(n: any) {
-  if (!n.meta?.savingId || !n.meta?.amount) return
+  if (!n.meta?.savingId) return
+  // amount can be 0 (auto-save enabled before an amount was set) — never fail silently
+  const amount = Number(n.meta.amount) || 0
+  if (amount <= 0) {
+    ui.showToast('warning', t('savings.autoSaveNoAmount'))
+    router.push('/savings')
+    return
+  }
   actionLoading.value = n.id
   try {
     // If savings store is empty (e.g. user refreshed and hasn't visited Savings), fetch it first
     if (savings.goals.length === 0) await savings.fetch()
     const target = savings.goals.find(g => g.id === n.meta.savingId)
     const walletId = target?.autoSaveWalletId || finance.cashWallets[0]?.id
-    
+
     if (walletId) {
-      await savings.deposit(n.meta.savingId, n.meta.amount, walletId)
+      await savings.deposit(n.meta.savingId, amount, walletId)
       ui.showToast('success', t('savings.depositSuccess'))
       await notiStore.markRead(n.id)
-      
+
       // Also refresh wallet balance
       await finance.fetchWallets()
     } else {

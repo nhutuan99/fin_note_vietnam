@@ -1181,6 +1181,8 @@ export default {
     notificationBody: 'You have enabled auto-save. Would you like to deposit {amount} into this goal right now?',
     approveExtract: 'Approve saving {amount}',
     processing: 'Processing...',
+    autoSaveNoAmount: 'No auto-save amount set yet — open the goal to set one',
+    autoSaveQuickSuccess: 'Moved {amount} to {name}',
     // AI Planner
     aiPlannerText: 'Let me calculate for you! How long do you want to take to reach this goal?',
     oneMonth: '1 Month',

@@ -1213,6 +1213,8 @@ export default {
     notificationBody: 'Bạn đã bật trích tiền tự động. Bạn có muốn chuyển {amount} vào mục tiêu này ngay bây giờ không?',
     approveExtract: 'Đồng ý trích {amount}',
     processing: 'Đang xử lý...',
+    autoSaveNoAmount: 'Chưa đặt số tiền trích tự động — hãy mở quỹ để đặt số tiền',
+    autoSaveQuickSuccess: 'Đã trích {amount} vào quỹ {name}',
     // AI Planner
     aiPlannerText: 'Mít tính toán giúp bạn nhé! Bạn muốn đạt mục tiêu này trong bao lâu?',
     oneMonth: '1 Tháng',

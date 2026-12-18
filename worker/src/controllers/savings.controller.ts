@@ -99,6 +99,9 @@ export async function handleDepositSaving(userId: string, id: string, request: R
     const wallets = (await getJSON<WalletData[]>(env.SMART_NOTE_KV, `users/${userId}/finance/wallets`)) || []
     const wIdx = wallets.findIndex(w => w.id === walletId)
     if (wIdx !== -1) {
+      if (wallets[wIdx].kind === 'gold') {
+        return errorResponse('Ví vàng không ghi giao dịch tiền — hãy chọn ví tiền cho Auto-Save')
+      }
       if (wallets[wIdx].balance < amount) return errorResponse('Số dư ví không đủ để trích')
       wallets[wIdx].balance -= amount
       await putJSON(env.SMART_NOTE_KV, `users/${userId}/finance/wallets`, wallets)
