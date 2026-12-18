@@ -1276,6 +1276,8 @@ export default {
     cleanupModalTitle: 'Clean Up Expired Reminders',
     cleanupDesc: 'You have {n} past-due reminders.',
     cleanupSuccess: 'Expired items cleaned up',
+    cleanupTitle: 'Clean up expired',
+    cleanupBtn: 'Clean up ({n})',
     deleteAllSelected: 'Delete all',
     deleteSelected: 'Delete selected ({n})',
     // CreateReminderModal
