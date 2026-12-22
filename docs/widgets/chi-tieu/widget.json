@@ -1,0 +1,26 @@
+{
+ "skill": "0c962cd2.bdf45e60",
+ "harness": "1.1",
+ "name": "Chi tiêu hôm nay",
+ "prompt": "Widget riêng cho bản thân ở iPhone để theo dõi chi tiêu hôm nay: chọn danh mục chi tiêu (Ăn uống, Di chuyển, Shopping, Khác) rồi bấm nút số tiền để ghi một khoản chi vào danh mục đó, xem tổng theo danh mục, tổng đã chi hôm nay, số khoản, và chi tiêu 7 ngày qua.",
+ "look": {
+  "level": 3,
+  "style": "Calm card",
+  "idea": "How much I have spent today",
+  "hero": "today's spending total, with the count of entries under it",
+  "archetype": "number",
+  "palette": "FinNote dark theme in both modes: black ground, white ink, violet #7C6FF7 accent for the day bars and main button",
+  "type": "default, hero 34"
+ },
+ "hosts": [],
+ "location": false,
+ "settings": [],
+ "connector": null,
+ "updates": [
+  {
+   "kind": "clock",
+   "origin": "inferred",
+   "every": 1440
+  }
+ ]
+}
