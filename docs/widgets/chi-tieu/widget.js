@@ -47,21 +47,35 @@ const money = v => (v <= 0 ? "0đ" : v < 1e6 ? Math.round(v / 1000) + "k" : NF.f
 const pctOf = (now, before) => (now > 0 && before > 0 ? ((now - before) / before) * 100 : null);
 const sayPct = p => (p > 0 ? "+" : "") + PCT.format(p) + "%";
 const tone = p => (p == null ? S.muted : p >= 0.05 ? UP : p <= -0.05 ? OVER : S.gray);
-// The expense categories of FinNote (src/constants/finance.ts), with their colors there
+// The expense categories of FinNote, all of them, in the app's order and colors (src/constants/finance.ts: EXPENSE_CATEGORIES)
 const CATS = [
   { key: "food", name: "Ăn uống", icon: "fork-knife", color: "#F59E0B" },
   { key: "transport", name: "Di chuyển", icon: "car", color: "#3B82F6" },
   { key: "shopping", name: "Shopping", icon: "shopping-cart", color: "#EC4899" },
-  { key: "other_expense", name: "Khác", icon: "dots-three", color: "#A3A3A3" },
+  { key: "entertainment", name: "Giải trí", icon: "film-slate", color: "#8B5CF6" },
+  { key: "bills", name: "Hóa đơn", icon: "receipt", color: "#EF4444" },
+  { key: "health", name: "Sức khỏe", icon: "heartbeat", color: "#14B8A6" },
+  { key: "education", name: "Học tập", icon: "graduation-cap", color: "#6366F1" },
+  { key: "rent", name: "Nhà/Thuê", icon: "house", color: "#78716C" },
+  { key: "gift", name: "Quà tặng", icon: "gift", color: "#F43F5E" },
+  { key: "bank_transfer", name: "Chuyển khoản", icon: "bank", color: "#0EA5E9" },
+  { key: "bank_fee", name: "Phí ngân hàng", icon: "credit-card", color: "#64748B" },
+  { key: "subscription", name: "Đăng ký dịch vụ", icon: "clipboard-text", color: "#A855F7" },
+  { key: "other_expense", name: "Khác", icon: "push-pin", color: "#737373" },
+  { key: "saving", name: "Tiết kiệm", icon: "piggy-bank", color: "#10B981" },
 ];
-// An entry is [amount, category index]; a bare number counts as "Khác"
-const valOf = e => (Array.isArray(e) ? e[0] : e), catOf = e => (Array.isArray(e) ? e[1] : 3);
+const AT = Object.fromEntries(CATS.map((c, i) => [c.key, i]));
+// An entry is [amount, category key]. Older entries hold the index of the first 4 categories; a bare number counts as "Khác"
+const OLD = ["food", "transport", "shopping", "other_expense"];
+const valOf = e => (Array.isArray(e) ? e[0] : e), catOf = e => (!Array.isArray(e) ? "other_expense" : typeof e[1] === "number" ? OLD[e[1]] ?? "other_expense" : e[1]);
 const sum = a => (a || []).reduce((x, y) => x + (typeof y === "number" ? y : valOf(y)), 0);
 const dayList = (s, d) => (s.log || {})[d] || [];
-const byCatOf = list => CATS.map((_, i) => sum(list.filter(e => catOf(e) === i)));
+const byCatOf = list => CATS.map(c => sum(list.filter(e => catOf(e) === c.key)));
+// The category that the amounts log into: "ck" holds its key; "cat" (an index of the first 4) is read once for the widgets that had it
+const curOf = s => AT[s.ck] ?? AT[OLD[s.cat]] ?? 0;
 const STEPS = [1000, 10000, 100000];
 const logEntry = (ctx, v) => {
-  const d = dayOf(ctx.now, ctx.timeZone), log = ctx.state.log || {}, c = CATS[ctx.state.cat] ? ctx.state.cat : 0;
+  const d = dayOf(ctx.now, ctx.timeZone), log = ctx.state.log || {}, c = CATS[curOf(ctx.state)].key;
   log[d] = dayList(ctx.state, d).concat([[v, c]]);
   for (const k of Object.keys(log)) if (+k < d - 40) delete log[k];
   ctx.state.log = log;
@@ -69,6 +83,8 @@ const logEntry = (ctx, v) => {
 
 // The FinNote logo, the app icon itself (public/images/logo-512.png on the FinNote site)
 const LOGO = "https://finnote-f4n.pages.dev/images/logo-512.png";
+// A tap on the logo and name opens FinNote in Safari: its login page, which goes on to the app when already signed in
+const APP = "https://finnote-f4n.pages.dev/login";
 const mark = d => Image(LOGO, { mode: "fill", width: d, height: d, cornerRadius: Math.round(d * 0.24), label: "FinNote" });
 // 7 days: a bar for each day on 1 base line (a dot at 0), today in the brand gradient; the dashed line is the 7-day average
 const history = (week, today, avg, w, h) => { const hi = Math.max(1, avg, ...week.map(x => x.v)), slot = w / 7, bw = Math.min(18, slot - 8);
@@ -81,7 +97,7 @@ const history = (week, today, avg, w, h) => { const hi = Math.max(1, avg, ...wee
 const KEEP = ["undoStep", "closeCustom"];
 widget = {
   layout: 2,
-  initialState: { log: {}, cat: 0, draft: null, mk: null },
+  initialState: { log: {}, cat: 0, ck: null, draft: null, mk: null },
   refreshMinutes: 30,
   timeline(ctx) { return midnights(ctx.now); },
   leftOut: { small: ["pick", "openCustom", "step", "logCustom", "refresh", ...KEEP], medium: ["refresh", ...KEEP], large: KEEP, extraLarge: KEEP },
@@ -101,7 +117,7 @@ widget = {
   },
   actions: {
     async refresh(ctx) { await widget.load(ctx); },
-    async pick(ctx, args) { if (CATS[args?.c]) ctx.state.cat = args.c; },
+    async pick(ctx, args) { if (args?.k in AT) ctx.state.ck = args.k; },
     async add(ctx, args) { logEntry(ctx, args?.v > 0 ? args.v : 50000); },
     // A custom amount: open, add steps (+1k, +10k, +100k), then log it as 1 entry
     async openCustom(ctx) { ctx.state.draft = []; },
@@ -132,7 +148,7 @@ widget = {
       const arcs = byMonth.map((v, i) => { if (!v) return null; const len = (used * v) / month, a = Circle({ trim: [at, at + Math.max(0.004, len - 0.012)], stroke: CATS[i].color, lineWidth: w, rotation: -90, width: d - w, height: d - w, privacy: true }); at += len; return a; });
       return ZStack({ width: d, height: d, label: "Ngân sách tháng" }, Circle({ trim: [0, 1], stroke: INK15, lineWidth: w, width: d - w, height: d - w }), arcs, VStack({ spacing: 6 }, middle)); };
     const inner = (font, word) => [t(share, font, "bold", { color: spent ? OVER : S.ink, privacy: true, minScale: 0.6, contentTransition: "numericText" }), muted(word, 15)];
-    const cur = CATS[s.cat] ? s.cat : 0;
+    const cur = curOf(s);
     const undo = S.round("arrow-bend-up-left", "Hoàn tác khoản vừa ghi", "undo", {}, { hidden: !n });
     const key = (v, font = 15, h = 32) => Button({ action: "add", args: { v } }, t("+" + money(v), font, "semibold", { color: "#FFFFFF", height: h, maxWidth: "infinity", background: KEY, clip: "capsule" }));
 
@@ -142,8 +158,8 @@ widget = {
         month ? Circle({ trim: [0, Math.max(0.01, used)], stroke: spent ? OVER : VIOLET, lineWidth: 5, lineCap: "round", rotation: -90, width: 29, height: 29, privacy: true }) : null,
         Icon(CATS[cur].icon, { font: 17, color: CATS[cur].color, style: "fill", label: "Ghi vào " + CATS[cur].name }));
       return VStack(col,
-        HStack({ align: "top", spacing: 8, height: 36, maxWidth: "infinity" }, VStack({ align: "leading", spacing: 2, ...LEFT },
-          HStack({ spacing: 4 }, mark(16), t("FinNote", 13, "semibold")), second("Đã chi", 15)), mini),
+        HStack({ align: "top", spacing: 8, height: 36, maxWidth: "infinity" }, Link(APP, VStack({ align: "leading", spacing: 2, ...LEFT },
+          HStack({ spacing: 4 }, mark(16), t("FinNote", 13, "semibold")), second("Đã chi", 15))), mini),
         big(34), Spacer({ minLength: 8 }), HStack({ spacing: 8, maxWidth: "infinity" }, key(50000, 15, 36), undo));
     }
 
@@ -153,12 +169,12 @@ widget = {
       Button({ action: "logCustom" }, t(dv ? "Ghi" : "Huỷ", 13, "semibold", { color: "#FFFFFF", width: 56, height: 32, background: KEY, clip: "capsule" })));
     const typing = font => t("Nhập " + money(dv), font, "semibold", { contentTransition: "numericText", privacy: true, ...LEFT });
     // 1 key turns the category: it shows the one that the amounts log into
-    const turn = Button({ action: "pick", args: { c: (cur + 1) % CATS.length } }, Icon(CATS[cur].icon, { font: 17, color: CATS[cur].color, style: "fill", width: 44, height: 32, background: S.well, clip: "capsule", label: "Danh mục " + CATS[cur].name }));
+    const turn = Button({ action: "pick", args: { k: CATS[(cur + 1) % CATS.length].key } }, Icon(CATS[cur].icon, { font: 17, color: CATS[cur].color, style: "fill", width: 44, height: 32, background: S.well, clip: "capsule", label: "Danh mục " + CATS[cur].name }));
     const keys = draft ? draftRow : HStack({ spacing: 8, maxWidth: "infinity" }, turn, S.quiet("+20k", "add", { v: 20000 }, { maxWidth: "infinity", padding: { horizontal: 6 } }), key(50000), S.quiet("Nhập", "openCustom", {}, { width: 64, padding: 0 }), undo);
 
     if (f === "medium") return VStack(col,
       HStack({ align: "top", spacing: 16, height: 82, maxWidth: "infinity" }, ring(82, 10, ...inner(20, "tháng")),
-        VStack({ align: "leading", spacing: 0, ...LEFT }, HStack({ spacing: 6, maxWidth: "infinity" }, second("Chi hôm nay", 15, LEFT), mark(18), t("FinNote", 13, "semibold")), big(28), draft ? typing(15) : verdict(15, false))),
+        VStack({ align: "leading", spacing: 0, ...LEFT }, Link(APP, VStack({ align: "leading", spacing: 0, ...LEFT }, HStack({ spacing: 6, maxWidth: "infinity" }, second("Chi hôm nay", 15, LEFT), mark(18), t("FinNote", 13, "semibold")), big(28))), draft ? typing(15) : verdict(15, false))),
       Spacer({ minLength: 8 }), keys);
 
     // Prices: gold SJC per chỉ, its change since the last day seen; stocks against their last close, with their trend line
@@ -172,7 +188,7 @@ widget = {
       t(m.p == null ? m.none : sayPct(m.p), 13, "regular", { color: tone(m.p) }));
     const date = formatOf("vi-VN", { weekday: "short", day: "numeric", month: "numeric", timeZone: "UTC" }).format(new Date(today * DAY));
     const refresh = S.round("arrow-clockwise", "Làm mới giá", "refresh", {}, { frameAlign: "trailing" });
-    const brand = corner => HStack({ spacing: 8, height: 32, maxWidth: "infinity" }, mark(24), t("FinNote", 17, "semibold", LEFT), second(date, 13, { fixedSize: true }), corner ? refresh : null);
+    const brand = corner => HStack({ spacing: 8, height: 32, maxWidth: "infinity" }, Link(APP, HStack({ spacing: 8, height: 32, ...LEFT }, mark(24), t("FinNote", 17, "semibold"))), second(date, 13, { fixedSize: true }), corner ? refresh : null);
     const main = (w, corner = true) => [brand(corner),
       HStack({ spacing: 16, height: 112, margin: { top: 10, bottom: 12 }, maxWidth: "infinity" }, ring(112, 12, ...inner(28, "ngân sách")),
         VStack({ align: "leading", spacing: 0, ...LEFT }, second("Đã chi hôm nay", 15), big(34), VStack({ padding: { top: 2 }, ...LEFT }, draft ? typing(15) : verdict(15, true)),
@@ -181,7 +197,8 @@ widget = {
     // Larger sizes: the last 7 days, and the month by category as the legend of the ring
     const week7 = (w, h, corner) => VStack({ align: "leading", spacing: 8, width: w }, HStack({ spacing: 8, height: corner ? 32 : 20, maxWidth: "infinity" },
       t("7 ngày qua", 15, "semibold", LEFT), avg ? second("TB " + money(avg), 13, { privacy: true }) : null, corner ? refresh : null), history(week, today, avg, w, h));
-    const legend = VStack({ align: "leading", spacing: 8, maxWidth: "infinity" }, [[0, 1], [2, 3]].map(p => HStack({ spacing: 16, maxWidth: "infinity" }, p.map(i =>
+    const top = CATS.map((_, i) => i).sort((a, b) => byMonth[b] - byMonth[a] || a - b).slice(0, 6);
+    const legend = VStack({ align: "leading", spacing: 8, maxWidth: "infinity" }, [[top[0], top[1]], [top[2], top[3]], [top[4], top[5]]].map(p => HStack({ spacing: 16, maxWidth: "infinity" }, p.map(i =>
       HStack({ spacing: 8, ...LEFT }, Circle({ fill: CATS[i].color, width: 8, height: 8 }), muted(CATS[i].name, 13, LEFT), t(money(byMonth[i]), 13, "semibold", { color: byMonth[i] ? S.ink : S.muted, ...MINE }))))));
 
     if (f === "large") return VStack(col, main(cw), Spacer({ minLength: 12 }), keys);

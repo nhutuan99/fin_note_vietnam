@@ -1,5 +1,5 @@
 {
- "skill": "0c962cd2.9816369f",
+ "skill": "0c962cd2.7d35acbf",
  "harness": "1.1",
  "name": "FinNote · Tài chính",
  "prompt": "Widget riêng cho bản thân ở iPhone, theo các tính năng của app FinNote: theo dõi chi tiêu hôm nay (chọn danh mục Ăn uống, Di chuyển, Shopping, Khác rồi bấm nút số tiền để ghi một khoản, hoặc Nhập để cộng dần +1k, +10k, +100k thành số tiền tuỳ chọn rồi Ghi), tổng theo danh mục, số khoản, chi tiêu 7 ngày qua, ngân sách tháng 5 triệu, giá vàng SJC và giá cổ phiếu (chỉ xem giá) từ server FinNote. Số liệu của bản thân là phần chính; UI ấn tượng, sang, hợp concept app FinNote, màu tím đậm, có logo và tên FinNote.",
