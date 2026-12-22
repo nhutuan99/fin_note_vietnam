@@ -50,6 +50,13 @@ const CATS = [
 const valOf = e => (Array.isArray(e) ? e[0] : e), catOf = e => (Array.isArray(e) ? e[1] : 3);
 const sum = a => (a || []).reduce((x, y) => x + (typeof y === "number" ? y : valOf(y)), 0);
 const dayList = (s, d) => (s.log || {})[d] || [];
+const STEPS = [1000, 10000, 100000];
+const logEntry = (ctx, v) => {
+  const d = dayOf(ctx.now, ctx.timeZone), log = ctx.state.log || {}, c = CATS[ctx.state.cat] ? ctx.state.cat : 0;
+  log[d] = dayList(ctx.state, d).concat([[v, c]]);
+  for (const k of Object.keys(log)) if (+k < d - 40) delete log[k];
+  ctx.state.log = log;
+};
 
 // The motif: a day is a bar on 1 base line; a day with no spending is a dot, today is solid violet
 const bars = (days, today, w, h, bw) => { const hi = Math.max(1, ...days.map(x => x.v));
@@ -61,18 +68,19 @@ const labels = (days, today, w, bw) => HStack({ spacing: (w - days.length * bw) 
 
 widget = {
   layout: 2,
-  initialState: { log: {}, cat: 0 },
+  initialState: { log: {}, cat: 0, draft: null },
   refreshMinutes: 720,
   timeline(ctx) { return midnights(ctx.now); },
-  leftOut: { small: ["pick"] },
+  leftOut: { small: ["pick", "openCustom", "step", "undoStep", "logCustom", "closeCustom"], medium: ["undoStep", "closeCustom"] },
   actions: {
     async pick(ctx, args) { if (CATS[args?.c]) ctx.state.cat = args.c; },
-    async add(ctx, args) {
-      const d = dayOf(ctx.now, ctx.timeZone), log = ctx.state.log || {}, c = CATS[ctx.state.cat] ? ctx.state.cat : 0;
-      log[d] = dayList(ctx.state, d).concat([[args?.v > 0 ? args.v : 50000, c]]);
-      for (const k of Object.keys(log)) if (+k < d - 40) delete log[k];
-      ctx.state.log = log;
-    },
+    async add(ctx, args) { logEntry(ctx, args?.v > 0 ? args.v : 50000); },
+    // A custom amount: open, add steps (+1k, +10k, +100k), then log it as 1 entry
+    async openCustom(ctx) { ctx.state.draft = []; },
+    async step(ctx, args) { ctx.state.draft = (Array.isArray(ctx.state.draft) ? ctx.state.draft : []).concat(args?.v > 0 ? args.v : 1000); },
+    async undoStep(ctx) { if (Array.isArray(ctx.state.draft)) ctx.state.draft = ctx.state.draft.slice(0, -1); },
+    async logCustom(ctx) { const v = sum(ctx.state.draft); if (v > 0) logEntry(ctx, v); ctx.state.draft = null; },
+    async closeCustom(ctx) { ctx.state.draft = null; },
     async undo(ctx) { const d = dayOf(ctx.now, ctx.timeZone), list = dayList(ctx.state, d); if (list.length) ctx.state.log[d] = list.slice(0, -1); },
   },
   render(ctx) {
@@ -85,7 +93,7 @@ widget = {
       second(n ? n + " khoản" : "Chưa có khoản", line, { padding: { top: 2 } }));
     const undo = S.round("arrow-bend-up-left", "Hoàn tác khoản vừa ghi", "undo", {}, { hidden: !n });
     const add = (v, o = {}) => S.quiet("+" + money(v), "add", { v }, { maxWidth: "infinity", ...o });
-    const keys = (vs, last) => HStack({ spacing: 8, maxWidth: "infinity" }, vs.map(v => add(v)), last);
+    const keys = (vs, last) => HStack({ spacing: 8, maxWidth: "infinity" }, vs.map(v => add(v, { padding: { horizontal: 6 } })), last);
     // Categories: the chosen one is filled violet; the amount keys log into it
     const cur = CATS[s.cat] ? s.cat : 0;
     const chip = (c, i, wide) => { const on = i === cur;
@@ -97,9 +105,18 @@ widget = {
       HStack({ spacing: 8, maxWidth: "infinity" }, Button({ action: "add", args: { v: 50000 } },
         HStack({ spacing: 6, height: 36, maxWidth: "infinity", background: BUTTON, clip: "capsule" },
           Icon(CATS[cur].icon, { font: 17, color: "#FFFFFF", style: "fill", label: CATS[cur].name }), t("+50k", 15, "semibold", { color: "#FFFFFF" }))), undo));
+    // Custom amount: steps add up in the draft, "Ghi" logs it into the chosen category
+    const draft = Array.isArray(s.draft) ? s.draft : null, dv = sum(draft);
+    const stepKey = (v, font) => S.quiet("+" + money(v), "step", { v }, { maxWidth: "infinity", font, padding: { horizontal: 6 } });
+    // At 0 it closes the draft ("Huỷ") where no own cancel button stands beside it
+    const save = (font, o = {}, cancelAtZero = false) => Button({ action: "logCustom", hidden: !dv && !cancelAtZero },
+      t(dv ? "Ghi " + money(dv) : cancelAtZero ? "Huỷ" : "Ghi", font, "semibold", { color: "#FFFFFF", height: 32, padding: { horizontal: 12 }, background: BUTTON, clip: "capsule", fixedSize: true, contentTransition: "numericText", ...o }));
+    const other = S.quiet("Khác", "openCustom", {}, { width: 64, padding: 0 });
     if (f === "medium") return VStack(col,
       HStack({ align: "top", spacing: 12, maxWidth: "infinity" }, lead(28), cats(false)),
-      Spacer({ minLength: 12 }), keys([20000, 50000, 100000], undo));
+      Spacer({ minLength: 12 }),
+      draft ? HStack({ spacing: 8, maxWidth: "infinity" }, STEPS.map(v => stepKey(v, 13)), save(13, { width: 88, padding: 0, fixedSize: false, minScale: 0.7 }, true))
+        : HStack({ spacing: 8, maxWidth: "infinity" }, add(20000), add(50000), other, undo));
     const byCat = CATS.map((_, i) => sum(list.filter(e => catOf(e) === i)));
     const split = VStack({ align: "leading", spacing: 4, width: 130 }, CATS.map((c, i) => HStack({ spacing: 6, maxWidth: "infinity" },
       Icon(c.icon, { font: 13, color: c.color }), muted(c.name, 13, LEFT), t(money(byCat[i]), 13, "semibold", { privacy: true, monospacedDigit: true, color: byCat[i] ? S.ink : S.muted }))));
@@ -107,18 +124,24 @@ widget = {
     const date = formatOf("vi-VN", { weekday: "long", day: "numeric", month: "numeric", timeZone: "UTC" }).format(new Date(today * DAY));
     const head = HStack({ spacing: 12, height: 44, align: "top", maxWidth: "infinity" },
       VStack({ align: "leading", spacing: 6, ...LEFT }, t("Chi tiêu", 17, "semibold"), second(date, 15)));
-    const pad = keys(AMOUNTS.slice(0, 3), undo), pad2 = keys(AMOUNTS.slice(3), Spacer({ minLength: 32, maxWidth: 32 }));
+    // An outlined undo key, as wide as "Khác" and "Huỷ" under it, so the columns line up
+    const back = (action, label, hidden) => Button({ action, hidden }, Icon("arrow-bend-up-left", { label, font: 17, color: S.ink, width: 64, height: 32,
+      border: { color: { color: S.ink, opacity: 0.2 }, width: 1 }, clip: "capsule" }));
+    const pads = (o = {}) => draft
+      ? VStack({ spacing: 8, ...o }, HStack({ spacing: 8, maxWidth: "infinity" }, STEPS.map(v => stepKey(v, 15)), back("undoStep", "Bỏ bước vừa cộng", !draft.length)),
+        HStack({ spacing: 8, maxWidth: "infinity" }, save(15, { maxWidth: "infinity", fixedSize: false }), S.quiet("Huỷ", "closeCustom", {}, { width: 64, padding: 0 })))
+      : VStack({ spacing: 8, ...o }, keys(AMOUNTS.slice(0, 3), back("undo", "Hoàn tác khoản vừa ghi", !n)), keys(AMOUNTS.slice(3), other));
     const chart = (w, h, o) => VStack({ align: "leading", spacing: 6, ...o }, bars(week, today, w, h, 24), labels(week, today, w, 24));
     const month = sum(Object.keys(s.log || {}).filter(k => { const p = partsOf(+k), q = partsOf(today); return +k <= today && p.month === q.month && p.year === q.year; }).map(k => sum(s.log[k])));
     const facts = o => HStack({ spacing: 12, maxWidth: "infinity", ...o }, [["7 ngày", week7], ["Tháng này", month], ["TB/ngày", week7 / 7]].map(([l, v]) =>
       VStack({ align: "leading", spacing: 4, ...LEFT }, second(l, 13), t(money(v), 17, "semibold", { privacy: true, monospacedDigit: true }))));
-    if (f === "large") return VStack(col, head, leadRow, cats(true), Spacer({ minLength: 16 }), VStack({ spacing: 8 }, pad, pad2));
+    if (f === "large") return VStack(col, head, leadRow, cats(true), Spacer({ minLength: 16 }), pads());
     if (f === "extraWide") { const half = (cw - 32) / 2;
       return HStack({ ...root, align: "top", spacing: 32 },
-        VStack({ align: "leading", spacing: 0, width: half, maxHeight: "infinity" }, head, leadRow, cats(true), Spacer({ minLength: 16 }), VStack({ spacing: 8 }, pad, pad2)),
+        VStack({ align: "leading", spacing: 0, width: half, maxHeight: "infinity" }, head, leadRow, cats(true), Spacer({ minLength: 16 }), pads()),
         VStack({ align: "leading", spacing: 0, width: half, maxHeight: "infinity" }, facts({ margin: { bottom: 16 } }), chart(half, ch - 98))); }
     return VStack(col, head, leadRow, cats(true), facts({ margin: { top: 16 } }), chart(cw, ch - 403, { margin: { top: 16 } }),
-      VStack({ spacing: 8, margin: { top: 16 } }, pad, pad2));
+      pads({ margin: { top: 16 } }));
   },
   extraWide: ctx => widget.render(ctx),
   lockScreen: {
