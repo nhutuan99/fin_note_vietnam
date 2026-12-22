@@ -714,7 +714,8 @@ export default {
       steps: 'Cách cài',
       step1: 'Cài app Scriptable từ App Store.',
       step2: 'Bấm "Sao chép script", mở Scriptable, tạo script mới (+) và dán vào.',
-      step3: 'Chạy script một lần, dán khoá widget khi được hỏi.',
+      step3:
+        'Quay lại đây, bấm "Tạo khoá widget" (hoặc "Tạo khoá mới") rồi bấm nút sao chép cạnh khoá. Mở Scriptable và bấm vào script vừa tạo để chạy: khoá được điền sẵn, bấm Lưu.',
       step4: 'Thêm widget Scriptable lên màn hình chính, chạm giữ → Sửa widget → chọn script vừa tạo.',
       showScript: 'Hiện script'
     },

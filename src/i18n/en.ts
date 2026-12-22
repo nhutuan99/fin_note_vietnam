@@ -701,7 +701,8 @@ export default {
       steps: 'How to set it up',
       step1: 'Install Scriptable from the App Store.',
       step2: 'Tap "Copy script", open Scriptable, make a new script (+) and paste it.',
-      step3: 'Run the script once and paste the widget key when asked.',
+      step3:
+        'Come back here, tap "Create widget key" (or "Create a new key"), then the copy button next to the key. In Scriptable tap the new script to run it: the key is filled in, tap Save.',
       step4: 'Add a Scriptable widget to the Home Screen, touch and hold → Edit Widget → pick the script.',
       showScript: 'Show script'
     },

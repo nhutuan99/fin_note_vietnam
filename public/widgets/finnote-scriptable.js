@@ -1,10 +1,12 @@
 // FinNote widget for Scriptable (https://scriptable.app) — your real FinNote spending on the iPhone Home Screen.
 //
-// Setup: FinNote → Settings → Security → iPhone widget → "Create widget key" and copy it.
-// In Scriptable: new script, paste this file, run it once and paste the key when asked
-// (it is kept in Scriptable's Keychain, never in this file). Then add a Scriptable widget
-// to the Home Screen, edit it and choose this script. Run it again in the app to change
-// or remove the key.
+// Setup: in Scriptable make a new script and paste this file. Then FinNote → Settings → Security
+// → iPhone widget → "Create widget key" and copy it. Run this script in the Scriptable app: a key
+// on the clipboard is filled in, tap Save (it is kept in Scriptable's Keychain, never in this
+// file). Then add a Scriptable widget to the Home Screen, edit it and choose this script.
+// A key pasted into the widget's Parameter field is saved too when none is saved yet: clear
+// that field after the first refresh, since iOS keeps it in plain text. Run the script again in
+// the app to change or remove the key.
 //
 // The key can only read a summary (totals by day, month and category, wallet total).
 // Revoke it any time in FinNote's Settings.
@@ -59,26 +61,36 @@ const pad = (n) => String(n).padStart(2, '0')
 const localDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 
 // ── Key ──
-async function askKey() {
-  const a = new Alert()
-  a.title = 'Khoá widget FinNote'
-  a.message = 'Dán khoá tạo trong FinNote → Cài đặt → Bảo mật → Widget iPhone.'
-  a.addSecureTextField('fnw_…', '')
-  a.addAction('Lưu')
-  a.addCancelAction('Huỷ')
-  if ((await a.present()) === -1) return null
-  const key = a.textFieldValue(0).trim()
-  if (!/^fnw_[0-9a-f]{64}$/.test(key)) {
-    const bad = new Alert()
-    bad.title = 'Khoá không đúng dạng'
-    bad.message = 'Khoá bắt đầu bằng fnw_ và có 68 ký tự.'
-    bad.addAction('OK')
-    await bad.present()
-    return null
-  }
+const cleanKey = (s) => String(s || '').replace(/\s+/g, '')
+const validKey = (s) => /^fnw_[0-9a-f]{64}$/.test(s)
+
+function saveKey(key) {
   Keychain.set(KEY_NAME, key)
   if (fm.fileExists(CACHE)) fm.remove(CACHE)
   return key
+}
+
+// Asks until a well-formed key is saved or the person cancels. A key already on the clipboard
+// (FinNote's copy button) is filled in, in a plain field so the person sees what was pasted.
+async function askKey() {
+  const clip = cleanKey(Pasteboard.paste())
+  let value = validKey(clip) ? clip : ''
+  let hint = value
+    ? 'Đã điền sẵn khoá vừa sao chép từ FinNote. Bấm Lưu.'
+    : 'Dán khoá tạo trong FinNote → Cài đặt → Bảo mật → Widget iPhone.'
+  for (;;) {
+    const a = new Alert()
+    a.title = 'Khoá widget FinNote'
+    a.message = hint
+    a.addTextField('fnw_…', value)
+    a.addAction('Lưu')
+    a.addCancelAction('Huỷ')
+    if ((await a.present()) === -1) return null
+    const key = cleanKey(a.textFieldValue(0))
+    if (validKey(key)) return saveKey(key)
+    value = ''
+    hint = 'Đây không phải khoá widget: khoá bắt đầu bằng fnw_ và dài 68 ký tự. Trong FinNote bấm nút sao chép cạnh khoá, rồi dán lại.'
+  }
 }
 
 async function keyMenu() {
@@ -91,11 +103,16 @@ async function keyMenu() {
   a.addDestructiveAction('Xoá khoá khỏi máy')
   a.addCancelAction('Đóng')
   const i = await a.present()
-  // A cancelled or malformed new key keeps the one already saved
+  // A cancelled change keeps the key already saved
   if (i === 1) return (await askKey()) ?? Keychain.get(KEY_NAME)
   if (i === 2) {
     Keychain.remove(KEY_NAME)
     if (fm.fileExists(CACHE)) fm.remove(CACHE)
+    const done = new Alert()
+    done.title = 'Đã xoá khoá'
+    done.message = 'Nếu bạn từng dán khoá vào ô Parameter của widget, hãy xoá cả ở đó, nếu không widget sẽ lưu lại khoá đó.'
+    done.addAction('OK')
+    await done.present()
     return null
   }
   return i === 0 ? Keychain.get(KEY_NAME) : undefined
@@ -249,7 +266,7 @@ function build(res, img, family) {
   w.refreshAfterDate = new Date(Date.now() + REFRESH_MINUTES * 60 * 1000)
   header(w, img, res, family)
   if (res.state === 'nokey') {
-    message(w, 'Chưa có khoá', 'Mở script này trong Scriptable và dán khoá widget từ FinNote.')
+    message(w, 'Chưa có khoá', 'Mở app Scriptable, bấm vào script này để chạy và dán khoá.')
     return w
   }
   if (res.state === 'badkey') {
@@ -326,6 +343,10 @@ function build(res, img, family) {
 
 // ── Run ──
 let key = Keychain.contains(KEY_NAME) ? Keychain.get(KEY_NAME) : null
+// A key typed into the widget's Parameter field (Edit Widget) is saved when none is saved yet, so
+// a key changed or removed in the app is not written back by the next widget refresh
+const param = cleanKey(args.widgetParameter)
+if (validKey(param) && !key) key = saveKey(param)
 if (config.runsInApp) {
   const picked = await keyMenu()
   if (picked === undefined) {
