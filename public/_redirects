@@ -1,5 +1,6 @@
 # Static assets - serve directly (critical for social media crawlers)
 /images/* /images/:splat 200
+/widgets/* /widgets/:splat 200
 /manifest.json /manifest.json 200
 /robots.txt /robots.txt 200
 /sitemap.xml /sitemap.xml 200

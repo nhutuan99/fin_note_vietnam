@@ -10,8 +10,11 @@ import SettingsBugReport from '@/modules/settings/components/SettingsBugReport.v
 import SettingsContact from '@/modules/settings/components/SettingsContact.vue'
 import SettingsAccount from '@/modules/settings/components/SettingsAccount.vue'
 import SettingsAppDownload from '@/modules/settings/components/SettingsAppDownload.vue'
+import SettingsWidget from '@/modules/settings/components/SettingsWidget.vue'
+import { useAuthStore } from '@/stores/auth'
 
 const { t } = useI18n()
+const auth = useAuthStore()
 
 type TabKey = 'general' | 'profile' | 'security' | 'other'
 
@@ -63,6 +66,7 @@ const tabs = [
       <!-- Security Tab -->
       <div v-show="activeTab === 'security'" class="space-y-6">
         <SettingsSecurity />
+        <SettingsWidget v-if="!auth.isGuest" />
         <SettingsStorage />
       </div>
 

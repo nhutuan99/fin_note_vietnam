@@ -613,6 +613,9 @@ export const localDbMock = async (method: string, url: string, body?: any) => {
     }
   }
 
+  // ── WIDGET KEY: the Home Screen widget reads the server, so guests have no key ──
+  if (path === '/api/widget/key') return sendResponse({ hasKey: false })
+
   // ── ROUTINES: reminders and auto-recording run on the server, so guests only get empty lists ──
   if (path === '/api/routines/inbox') return sendResponse({ pending: [], recorded: 0, routines: [] })
   if (path === '/api/routines' && method === 'GET') return sendResponse([])

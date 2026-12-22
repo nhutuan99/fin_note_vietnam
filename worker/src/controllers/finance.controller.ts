@@ -20,7 +20,7 @@ function parseGoldHolding(raw: any): GoldHolding | null {
  * Gold wallets carry a quantity, not money: their balance is quantity × today's buy-back price.
  * When no price is available the last computed balance is kept.
  */
-function valueGoldWallet(w: WalletData, prices: GoldPrices | null) {
+export function valueGoldWallet(w: WalletData, prices: GoldPrices | null) {
   if (w.kind !== 'gold' || !w.gold) return w
   const item = prices?.items.find((i) => i.code === w.gold!.type)
   const value = goldValue(prices, w.gold.type, w.gold.qtyChi)

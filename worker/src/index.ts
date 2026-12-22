@@ -148,6 +148,12 @@ import {
   handleConfirmOccurrence,
   handleSkipOccurrence
 } from './controllers/routine.controller'
+import {
+  handleGetWidgetKey,
+  handleCreateWidgetKey,
+  handleDeleteWidgetKey,
+  handleWidgetSummary
+} from './controllers/widget.controller'
 import { runRoutineSlot } from './services/routine.service'
 import { runAutoSaveCron } from './services/auto-save.service'
 import { runWeeklyReviewSlot } from './services/weekly-review.service'
@@ -271,6 +277,11 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       }
       if (path === '/api/otp-hub/unsubscribe' && request.method === 'POST') {
         return handleOtpUnsubscribe(request, env)
+      }
+
+      // Home Screen widget: authorized by the read-only widget key, not by the login JWT
+      if (path === '/api/widget/summary' && request.method === 'GET') {
+        return handleWidgetSummary(request, env)
       }
 
       // Protected routes - verify JWT
@@ -402,6 +413,13 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       }
       if (path === '/api/finance/budget' && request.method === 'PUT') {
         return handleUpdateBudget(userId, request, env)
+      }
+
+      // Home Screen widget key (create / rotate, status, revoke)
+      if (path === '/api/widget/key') {
+        if (request.method === 'GET') return handleGetWidgetKey(userId, env)
+        if (request.method === 'POST') return handleCreateWidgetKey(userId, env)
+        if (request.method === 'DELETE') return handleDeleteWidgetKey(userId, env)
       }
 
       // Finance: Quick-add popup preferences (synced across devices)

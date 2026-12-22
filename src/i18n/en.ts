@@ -678,6 +678,33 @@ export default {
       security: 'Security',
       other: 'Other'
     },
+    // Home Screen widget (Scriptable)
+    widget: {
+      title: 'iPhone widget',
+      desc: 'See your real spending on the iPhone Home Screen with the free Scriptable app. The widget key can only read totals and cannot change anything.',
+      noKey: 'No widget key yet',
+      hasKey: 'Key …{last4} · created {date}',
+      create: 'Create widget key',
+      rotate: 'Create a new key',
+      revoke: 'Revoke',
+      copyKey: 'Copy key',
+      copyScript: 'Copy script',
+      copied: 'Copied',
+      copyFailed: 'Could not copy, please select and copy it by hand',
+      showOnce: 'The key is shown only once. Copy it and paste it into Scriptable now.',
+      rotateTitle: 'Create a new key?',
+      rotateMessage: 'The old key stops working. A widget using it needs the new key.',
+      revokeTitle: 'Revoke the widget key?',
+      revokeMessage: 'The widget on your iPhone will no longer load data.',
+      revoked: 'Widget key revoked',
+      loadError: 'Could not load the widget key status',
+      steps: 'How to set it up',
+      step1: 'Install Scriptable from the App Store.',
+      step2: 'Tap "Copy script", open Scriptable, make a new script (+) and paste it.',
+      step3: 'Run the script once and paste the widget key when asked.',
+      step4: 'Add a Scriptable widget to the Home Screen, touch and hold → Edit Widget → pick the script.',
+      showScript: 'Show script'
+    },
     // App Installation (PWA)
     appDownload: 'App Installation',
     pwaInstallTitle: 'Install FinNote (PWA)',

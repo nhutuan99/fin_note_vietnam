@@ -691,6 +691,33 @@ export default {
       security: 'Bảo mật',
       other: 'Khác'
     },
+    // Home Screen widget (Scriptable)
+    widget: {
+      title: 'Widget iPhone',
+      desc: 'Xem chi tiêu thật của bạn trên màn hình chính iPhone qua app Scriptable (miễn phí). Khoá widget chỉ đọc được số tổng hợp, không sửa được gì.',
+      noKey: 'Chưa có khoá widget',
+      hasKey: 'Khoá …{last4} · tạo ngày {date}',
+      create: 'Tạo khoá widget',
+      rotate: 'Tạo khoá mới',
+      revoke: 'Thu hồi',
+      copyKey: 'Sao chép khoá',
+      copyScript: 'Sao chép script',
+      copied: 'Đã sao chép',
+      copyFailed: 'Không sao chép được, hãy chọn và sao chép thủ công',
+      showOnce: 'Khoá chỉ hiện một lần. Sao chép và dán vào Scriptable ngay.',
+      rotateTitle: 'Tạo khoá mới?',
+      rotateMessage: 'Khoá cũ sẽ ngừng hoạt động. Widget đang dùng khoá cũ phải nhập khoá mới.',
+      revokeTitle: 'Thu hồi khoá widget?',
+      revokeMessage: 'Widget trên iPhone sẽ không tải được dữ liệu nữa.',
+      revoked: 'Đã thu hồi khoá widget',
+      loadError: 'Không tải được trạng thái khoá widget',
+      steps: 'Cách cài',
+      step1: 'Cài app Scriptable từ App Store.',
+      step2: 'Bấm "Sao chép script", mở Scriptable, tạo script mới (+) và dán vào.',
+      step3: 'Chạy script một lần, dán khoá widget khi được hỏi.',
+      step4: 'Thêm widget Scriptable lên màn hình chính, chạm giữ → Sửa widget → chọn script vừa tạo.',
+      showScript: 'Hiện script'
+    },
     // App Installation (PWA)
     appDownload: 'Cài đặt Ứng dụng',
     pwaInstallTitle: 'Cài đặt FinNote (PWA)',

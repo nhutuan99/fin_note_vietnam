@@ -186,6 +186,22 @@ export interface BudgetData {
   updatedAt: string
 }
 
+/** The user's read-only widget key (users/{id}/widget-key); the key itself is never stored */
+export interface WidgetKeyData {
+  hash: string
+  last4: string
+  createdAt: string
+}
+
+/** What GET /api/widget/summary returns: totals only, no transaction text */
+export interface WidgetSummary {
+  date: string
+  today: { expense: number; count: number }
+  month: { month: string; expense: number; budget: number | null; byCategory: { category: string; total: number }[] }
+  week: { date: string; expense: number }[]
+  wallets: { total: number; count: number }
+}
+
 export interface SavingsGoalData {
   id: string
   name: string
