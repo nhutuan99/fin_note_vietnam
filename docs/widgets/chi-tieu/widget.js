@@ -1,5 +1,7 @@
-// Chi tiêu hôm nay: bấm để ghi một khoản chi, xem tổng hôm nay và 7 ngày qua. Dữ liệu chỉ nằm trong widget.
-const AMOUNTS = [10000, 20000, 50000, 100000, 200000, 500000];
+// FinNote · Tài chính hôm nay: chi tiêu hôm nay, vòng ngân sách tháng theo danh mục, giá vàng SJC và cổ phiếu từ server FinNote. Các khoản chi chỉ nằm trong widget.
+const API = "https://smart-note-api.smart-note.workers.dev";
+const BUDGET = 5000000;               // ngân sách chi mỗi tháng
+const STOCKS = ["FPT", "VCB"];        // mã cổ phiếu theo dõi giá
 const WEEKDAYS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 
 // from start.js, as they are
@@ -31,14 +33,20 @@ const system = ({ ground = { light: "#FFFFFF", dark: "#1F1F1F" }, well = { light
     box: (o, ...kids) => VStack({ align: "leading", spacing: 6, padding: 12, background: well, cornerRadius: 16, ...o }, kids),
     root: { containerBackground: { linear: [ground, ground] }, tint: accent, color: ink, lineGap: 3, padding: 4, ...FULL } }; };
 
-const P = (light, dark) => ({ light, dark }), LEFT = { maxWidth: "infinity", frameAlign: "leading" };
-// FinNote's dark theme (src/assets/styles/base.css), in light and dark mode alike: black ground, violet accent
-const ACCENT = "#7C6FF7", ACCENT_SOFT = "#7C6FF780", BUTTON = "#6D60F0", INK25 = "#FFFFFF40";
-const S = system({ ground: "#000000", well: "#171717", ink: "#FFFFFF", gray: "#A3A3A3", muted: "#8C8C8C", accent: ACCENT }), { t, second, root } = S;
+const LEFT = { maxWidth: "infinity", frameAlign: "leading" }, MINE = { privacy: true, monospacedDigit: true };
+// FinNote's look: a violet-black ground, the brand gradient pink to violet (--accent-gradient), its green and rose for up and down
+const VIOLET = "#7C6FF7", PINK = "#F0709A", UP = "#34D399", OVER = "#FB7185", INK15 = "#FFFFFF1F", INK25 = "#FFFFFF40", VIOLET_SOFT = "#7C6FF766";
+const KEY = { linear: ["#7C3AED", "#4B32D4"], from: "leading", to: "trailing" };            // deep royal violet, white holds at each stop
+const TODAY = { linear: [VIOLET, PINK], from: "bottom", to: "top" };
+const S = system({ ground: "#0B0A12", well: "#18161F", ink: "#FFFFFF", gray: "#A9A6BA", muted: "#8F8BA3", accent: VIOLET }), { t, second, root } = S;
 const muted = (s, font = 13, o = {}) => t(s, font, "regular", { color: S.muted, ...o });
 
 const NF = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
+const PRICE = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }), PCT = new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const money = v => (v <= 0 ? "0đ" : v < 1e6 ? Math.round(v / 1000) + "k" : NF.format(v / 1e6) + "tr");   // 125k, 1,25tr
+const pctOf = (now, before) => (now > 0 && before > 0 ? ((now - before) / before) * 100 : null);
+const sayPct = p => (p > 0 ? "+" : "") + PCT.format(p) + "%";
+const tone = p => (p == null ? S.muted : p >= 0.05 ? UP : p <= -0.05 ? OVER : S.gray);
 // The expense categories of FinNote (src/constants/finance.ts), with their colors there
 const CATS = [
   { key: "food", name: "Ăn uống", icon: "fork-knife", color: "#F59E0B" },
@@ -46,10 +54,11 @@ const CATS = [
   { key: "shopping", name: "Shopping", icon: "shopping-cart", color: "#EC4899" },
   { key: "other_expense", name: "Khác", icon: "dots-three", color: "#A3A3A3" },
 ];
-// An entry is [amount, category index]; a bare number (before categories) counts as "Khác"
+// An entry is [amount, category index]; a bare number counts as "Khác"
 const valOf = e => (Array.isArray(e) ? e[0] : e), catOf = e => (Array.isArray(e) ? e[1] : 3);
 const sum = a => (a || []).reduce((x, y) => x + (typeof y === "number" ? y : valOf(y)), 0);
 const dayList = (s, d) => (s.log || {})[d] || [];
+const byCatOf = list => CATS.map((_, i) => sum(list.filter(e => catOf(e) === i)));
 const STEPS = [1000, 10000, 100000];
 const logEntry = (ctx, v) => {
   const d = dayOf(ctx.now, ctx.timeZone), log = ctx.state.log || {}, c = CATS[ctx.state.cat] ? ctx.state.cat : 0;
@@ -58,21 +67,40 @@ const logEntry = (ctx, v) => {
   ctx.state.log = log;
 };
 
-// The motif: a day is a bar on 1 base line; a day with no spending is a dot, today is solid violet
-const bars = (days, today, w, h, bw) => { const hi = Math.max(1, ...days.map(x => x.v));
-  return HStack({ spacing: (w - days.length * bw) / (days.length - 1), align: "bottom", width: w, height: h, privacy: true, label: "Chi tiêu 7 ngày qua" }, days.map(x =>
-    Capsule({ fill: x.d === today ? ACCENT : x.v > 0 ? ACCENT_SOFT : INK25, width: bw, height: Math.max(bw, (x.v / hi) * h), accentable: x.d === today })));
-};
-const labels = (days, today, w, bw) => HStack({ spacing: (w - days.length * bw) / (days.length - 1), width: w }, days.map(x =>
-  t(WEEKDAYS[partsOf(x.d).weekday], 13, x.d === today ? "semibold" : "regular", { color: x.d === today ? S.ink : S.muted, width: bw, textAlign: "center" })));
+// The FinNote logo, the app icon itself (public/images/logo-512.png on the FinNote site)
+const LOGO = "https://finnote-f4n.pages.dev/images/logo-512.png";
+const mark = d => Image(LOGO, { mode: "fill", width: d, height: d, cornerRadius: Math.round(d * 0.24), label: "FinNote" });
+// 7 days: a bar for each day on 1 base line (a dot at 0), today in the brand gradient; the dashed line is the 7-day average
+const history = (week, today, avg, w, h) => { const hi = Math.max(1, avg, ...week.map(x => x.v)), slot = w / 7, bw = Math.min(18, slot - 8);
+  return ZStack({ align: "topLeading", width: w, height: h + 20 },
+    HStack({ spacing: 0, width: w, align: "bottom" }, week.map(x => VStack({ spacing: 4, width: slot },
+      ZStack({ align: "bottom", width: slot, height: h }, Capsule({ fill: x.d === today ? TODAY : x.v > 0 ? VIOLET_SOFT : INK25, width: bw, height: Math.max(bw, (x.v / hi) * h), privacy: true, accentable: x.d === today })),
+      t(WEEKDAYS[partsOf(x.d).weekday], 13, x.d === today ? "semibold" : "regular", { color: x.d === today ? S.ink : S.muted, width: slot, textAlign: "center" })))),
+    Path({ d: [["M", 0, 1 - avg / hi], ["L", 1, 1 - avg / hi]], stroke: S.muted, lineWidth: 1, dash: [3, 3], width: w, height: h, hidden: !avg, label: "Mức trung bình 7 ngày" })); };
 
+const KEEP = ["undoStep", "closeCustom"];
 widget = {
   layout: 2,
-  initialState: { log: {}, cat: 0, draft: null },
-  refreshMinutes: 720,
+  initialState: { log: {}, cat: 0, draft: null, mk: null },
+  refreshMinutes: 30,
   timeline(ctx) { return midnights(ctx.now); },
-  leftOut: { small: ["pick", "openCustom", "step", "undoStep", "logCustom", "closeCustom"], medium: ["undoStep", "closeCustom"] },
+  leftOut: { small: ["pick", "openCustom", "step", "logCustom", "refresh", ...KEEP], medium: ["refresh", ...KEEP], large: KEEP, extraLarge: KEEP },
+  // Gold and stock prices from FinNote's public routes (no login); a price that fails keeps its last value
+  async load(ctx) {
+    const get = async (path, name) => { const r = await fetch(API + path);
+      if (!r.ok) throw new Error("HTTP " + r.status + " for " + name + ": " + (await r.text()).slice(0, 200));
+      const j = await r.json(); if (!j?.success || !j.data) throw new Error("No data for " + name); return j.data; };
+    const [gold, ...stocks] = await Promise.allSettled([get("/api/gold/prices", "gold"), ...STOCKS.map(k => get("/api/proxy/stock-history?symbol=" + k + "&days=7", k))]);
+    if (gold.status === "rejected" && stocks.every(r => r.status === "rejected")) throw gold.reason;
+    const mk = ctx.state.mk || {}, today = dayOf(ctx.now, ctx.timeZone), sjc = gold.status === "fulfilled" ? (gold.value.items || []).find(i => i.code === "SJC") : null;
+    if (sjc?.sell > 0) { const gh = mk.gh || {}; gh[today] = sjc.sell; for (const k of Object.keys(gh)) if (+k < today - 10) delete gh[k]; mk.gold = { buy: sjc.buy, sell: sjc.sell }; mk.gh = gh; }
+    const st = mk.st || {};
+    stocks.forEach((r, i) => { const h = r.status === "fulfilled" && Array.isArray(r.value.history) ? r.value.history.map(x => x.price).filter(v => v > 0) : [];
+      if (h.length) st[STOCKS[i]] = { p: h[h.length - 1], prev: h.length > 1 ? h[h.length - 2] : null, h: h.slice(-7) }; });
+    ctx.state.mk = { ...mk, st, at: ctx.now };
+  },
   actions: {
+    async refresh(ctx) { await widget.load(ctx); },
     async pick(ctx, args) { if (CATS[args?.c]) ctx.state.cat = args.c; },
     async add(ctx, args) { logEntry(ctx, args?.v > 0 ? args.v : 50000); },
     // A custom amount: open, add steps (+1k, +10k, +100k), then log it as 1 entry
@@ -84,73 +112,96 @@ widget = {
     async undo(ctx) { const d = dayOf(ctx.now, ctx.timeZone), list = dayList(ctx.state, d); if (list.length) ctx.state.log[d] = list.slice(0, -1); },
   },
   render(ctx) {
-    const s = ctx.state, f = ctx.family, cw = ctx.width - 40, ch = ctx.height - 40, col = { ...root, align: "leading", spacing: 0 };
+    const s = ctx.state, f = ctx.family, cw = ctx.width - 40, col = { ...root, align: "leading", spacing: 0 };
     const today = dayOf(ctx.now, ctx.timeZone), list = dayList(s, today), total = sum(list), n = list.length;
-    const week = Array.from({ length: 7 }, (_, k) => today - 6 + k).map(d => ({ d, v: sum(dayList(s, d)) })), week7 = sum(week.map(x => x.v));
-    const lead = (font, line = 15) => VStack({ align: "leading", spacing: 2, ...LEFT },
-      second("Đã chi hôm nay", 15),
-      t(money(total), font, "bold", { contentTransition: "numericText", accentable: true, privacy: true, minScale: 0.8 }),
-      second(n ? n + " khoản" : "Chưa có khoản", line, { padding: { top: 2 } }));
-    const undo = S.round("arrow-bend-up-left", "Hoàn tác khoản vừa ghi", "undo", {}, { hidden: !n });
-    const add = (v, o = {}) => S.quiet("+" + money(v), "add", { v }, { maxWidth: "infinity", ...o });
-    const keys = (vs, last) => HStack({ spacing: 8, maxWidth: "infinity" }, vs.map(v => add(v, { padding: { horizontal: 6 } })), last);
-    // Categories: the chosen one is filled violet; the amount keys log into it
+    const week = Array.from({ length: 7 }, (_, k) => today - 6 + k).map(d => ({ d, v: sum(dayList(s, d)) }));
+    // The average of the 7 days before today: 0 when there is no history yet
+    const before = Array.from({ length: 7 }, (_, k) => sum(dayList(s, today - 1 - k))), avg = before.some(v => v > 0) ? sum(before) / 7 : 0;
+    const over = avg > 0 && total > avg, pct = over ? Math.round(((total - avg) / avg) * 100) : 0;
+    const say = long => { const plain = n + " khoản", full = plain + " · TB " + money(avg);
+      return !n ? "Chưa có khoản" : over ? (pct < 1000 ? "+" + pct + "% so TB" : "Gấp " + Math.round(total / avg) + " lần TB") : long && avg && full.length <= 14 ? full : plain; };
+    const verdict = (font, long) => HStack({ spacing: 4, privacy: true, ...LEFT },
+      t(say(long), font, "regular", { color: over ? OVER : S.gray }), over ? Icon("trend-up", { font, color: OVER, label: "Cao hơn trung bình" }) : null);
+    const big = (font, o = {}) => t(money(total), font, "bold", { contentTransition: "numericText", accentable: true, privacy: true, minScale: 0.6, ...o });
+    // The month against the budget
+    const q = partsOf(today), monthDays = Object.keys(s.log || {}).filter(k => { const p = partsOf(+k); return +k <= today && p.month === q.month && p.year === q.year; });
+    const byMonth = byCatOf(monthDays.flatMap(k => s.log[k])), month = sum(byMonth), spent = month > BUDGET, used = Math.min(1, month / BUDGET);
+    const share = Math.round((month / BUDGET) * 100) + "%";
+    // The motif: the budget ring, filled by arcs in the category colors; the share stands in its middle
+    const ring = (d, w, ...middle) => { let at = 0;
+      const arcs = byMonth.map((v, i) => { if (!v) return null; const len = (used * v) / month, a = Circle({ trim: [at, at + Math.max(0.004, len - 0.012)], stroke: CATS[i].color, lineWidth: w, rotation: -90, width: d - w, height: d - w, privacy: true }); at += len; return a; });
+      return ZStack({ width: d, height: d, label: "Ngân sách tháng" }, Circle({ trim: [0, 1], stroke: INK15, lineWidth: w, width: d - w, height: d - w }), arcs, VStack({ spacing: 6 }, middle)); };
+    const inner = (font, word) => [t(share, font, "bold", { color: spent ? OVER : S.ink, privacy: true, minScale: 0.6, contentTransition: "numericText" }), muted(word, 15)];
     const cur = CATS[s.cat] ? s.cat : 0;
-    const chip = (c, i, wide) => { const on = i === cur;
-      return Button({ action: "pick", args: { c: i } }, HStack({ spacing: 6, height: 32, ...(wide ? { maxWidth: "infinity", padding: { horizontal: 12 } } : { width: 32 }), background: on ? BUTTON : S.well, clip: "capsule" },
-        Icon(c.icon, { font: 17, color: on ? "#FFFFFF" : c.color, style: on ? "fill" : undefined, label: wide ? (on ? "Đang chọn" : "Chưa chọn") : (on ? "Đang chọn " : "Chọn ") + c.name }),
-        wide ? t(c.name, 15, on ? "semibold" : "regular", { color: on ? "#FFFFFF" : S.ink, ...LEFT }) : null)); };
-    const cats = wide => VStack({ spacing: 8, maxWidth: wide ? "infinity" : undefined }, [[0, 1], [2, 3]].map(p => HStack({ spacing: 8 }, p.map(i => chip(CATS[i], i, wide)))));
-    if (f === "small") return VStack(col, lead(28, 13), Spacer({ minLength: 8 }),
-      HStack({ spacing: 8, maxWidth: "infinity" }, Button({ action: "add", args: { v: 50000 } },
-        HStack({ spacing: 6, height: 36, maxWidth: "infinity", background: BUTTON, clip: "capsule" },
-          Icon(CATS[cur].icon, { font: 17, color: "#FFFFFF", style: "fill", label: CATS[cur].name }), t("+50k", 15, "semibold", { color: "#FFFFFF" }))), undo));
-    // Custom amount: steps add up in the draft, "Ghi" logs it into the chosen category
+    const undo = S.round("arrow-bend-up-left", "Hoàn tác khoản vừa ghi", "undo", {}, { hidden: !n });
+    const key = (v, font = 15, h = 32) => Button({ action: "add", args: { v } }, t("+" + money(v), font, "semibold", { color: "#FFFFFF", height: h, maxWidth: "infinity", background: KEY, clip: "capsule" }));
+
+    if (f === "small") {
+      // A small ring: 1 arc of the month budget, the icon of the category that +50k logs into in its middle
+      const mini = ZStack({ width: 34, height: 34, label: "Ngân sách tháng" }, Circle({ trim: [0, 1], stroke: INK15, lineWidth: 5, width: 29, height: 29 }),
+        month ? Circle({ trim: [0, Math.max(0.01, used)], stroke: spent ? OVER : VIOLET, lineWidth: 5, lineCap: "round", rotation: -90, width: 29, height: 29, privacy: true }) : null,
+        Icon(CATS[cur].icon, { font: 17, color: CATS[cur].color, style: "fill", label: "Ghi vào " + CATS[cur].name }));
+      return VStack(col,
+        HStack({ align: "top", spacing: 8, height: 36, maxWidth: "infinity" }, VStack({ align: "leading", spacing: 2, ...LEFT },
+          HStack({ spacing: 4 }, mark(16), t("FinNote", 13, "semibold")), second("Đã chi", 15)), mini),
+        big(34), Spacer({ minLength: 8 }), HStack({ spacing: 8, maxWidth: "infinity" }, key(50000, 15, 36), undo));
+    }
+
+    // Custom amount: steps add up in the draft, "Ghi" logs it; at 0 the same key closes it ("Huỷ")
     const draft = Array.isArray(s.draft) ? s.draft : null, dv = sum(draft);
-    const stepKey = (v, font) => S.quiet("+" + money(v), "step", { v }, { maxWidth: "infinity", font, padding: { horizontal: 6 } });
-    // At 0 it closes the draft ("Huỷ") where no own cancel button stands beside it
-    const save = (font, o = {}, cancelAtZero = false) => Button({ action: "logCustom", hidden: !dv && !cancelAtZero },
-      t(dv ? "Ghi " + money(dv) : cancelAtZero ? "Huỷ" : "Ghi", font, "semibold", { color: "#FFFFFF", height: 32, padding: { horizontal: 12 }, background: BUTTON, clip: "capsule", fixedSize: true, contentTransition: "numericText", ...o }));
-    const other = S.quiet("Khác", "openCustom", {}, { width: 64, padding: 0 });
+    const draftRow = HStack({ spacing: 8, maxWidth: "infinity" }, STEPS.map(v => S.quiet("+" + money(v), "step", { v }, { maxWidth: "infinity", font: 13, padding: { horizontal: 6 } })),
+      Button({ action: "logCustom" }, t(dv ? "Ghi" : "Huỷ", 13, "semibold", { color: "#FFFFFF", width: 56, height: 32, background: KEY, clip: "capsule" })));
+    const typing = font => t("Nhập " + money(dv), font, "semibold", { contentTransition: "numericText", privacy: true, ...LEFT });
+    // 1 key turns the category: it shows the one that the amounts log into
+    const turn = Button({ action: "pick", args: { c: (cur + 1) % CATS.length } }, Icon(CATS[cur].icon, { font: 17, color: CATS[cur].color, style: "fill", width: 44, height: 32, background: S.well, clip: "capsule", label: "Danh mục " + CATS[cur].name }));
+    const keys = draft ? draftRow : HStack({ spacing: 8, maxWidth: "infinity" }, turn, S.quiet("+20k", "add", { v: 20000 }, { maxWidth: "infinity", padding: { horizontal: 6 } }), key(50000), S.quiet("Nhập", "openCustom", {}, { width: 64, padding: 0 }), undo);
+
     if (f === "medium") return VStack(col,
-      HStack({ align: "top", spacing: 12, maxWidth: "infinity" }, lead(28), cats(false)),
-      Spacer({ minLength: 12 }),
-      draft ? HStack({ spacing: 8, maxWidth: "infinity" }, STEPS.map(v => stepKey(v, 13)), save(13, { width: 88, padding: 0, fixedSize: false, minScale: 0.7 }, true))
-        : HStack({ spacing: 8, maxWidth: "infinity" }, add(20000), add(50000), other, undo));
-    const byCat = CATS.map((_, i) => sum(list.filter(e => catOf(e) === i)));
-    const split = VStack({ align: "leading", spacing: 4, width: 130 }, CATS.map((c, i) => HStack({ spacing: 6, maxWidth: "infinity" },
-      Icon(c.icon, { font: 13, color: c.color }), muted(c.name, 13, LEFT), t(money(byCat[i]), 13, "semibold", { privacy: true, monospacedDigit: true, color: byCat[i] ? S.ink : S.muted }))));
-    const leadRow = HStack({ align: "top", spacing: 16, margin: { vertical: 12 }, maxWidth: "infinity" }, lead(34), split);
-    const date = formatOf("vi-VN", { weekday: "long", day: "numeric", month: "numeric", timeZone: "UTC" }).format(new Date(today * DAY));
-    const head = HStack({ spacing: 12, height: 44, align: "top", maxWidth: "infinity" },
-      VStack({ align: "leading", spacing: 6, ...LEFT }, t("Chi tiêu", 17, "semibold"), second(date, 15)));
-    // An outlined undo key, as wide as "Khác" and "Huỷ" under it, so the columns line up
-    const back = (action, label, hidden) => Button({ action, hidden }, Icon("arrow-bend-up-left", { label, font: 17, color: S.ink, width: 64, height: 32,
-      border: { color: { color: S.ink, opacity: 0.2 }, width: 1 }, clip: "capsule" }));
-    const pads = (o = {}) => draft
-      ? VStack({ spacing: 8, ...o }, HStack({ spacing: 8, maxWidth: "infinity" }, STEPS.map(v => stepKey(v, 15)), back("undoStep", "Bỏ bước vừa cộng", !draft.length)),
-        HStack({ spacing: 8, maxWidth: "infinity" }, save(15, { maxWidth: "infinity", fixedSize: false }), S.quiet("Huỷ", "closeCustom", {}, { width: 64, padding: 0 })))
-      : VStack({ spacing: 8, ...o }, keys(AMOUNTS.slice(0, 3), back("undo", "Hoàn tác khoản vừa ghi", !n)), keys(AMOUNTS.slice(3), other));
-    const chart = (w, h, o) => VStack({ align: "leading", spacing: 6, ...o }, bars(week, today, w, h, 24), labels(week, today, w, 24));
-    const month = sum(Object.keys(s.log || {}).filter(k => { const p = partsOf(+k), q = partsOf(today); return +k <= today && p.month === q.month && p.year === q.year; }).map(k => sum(s.log[k])));
-    const facts = o => HStack({ spacing: 12, maxWidth: "infinity", ...o }, [["7 ngày", week7], ["Tháng này", month], ["TB/ngày", week7 / 7]].map(([l, v]) =>
-      VStack({ align: "leading", spacing: 4, ...LEFT }, second(l, 13), t(money(v), 17, "semibold", { privacy: true, monospacedDigit: true }))));
-    if (f === "large") return VStack(col, head, leadRow, cats(true), Spacer({ minLength: 16 }), pads());
+      HStack({ align: "top", spacing: 16, height: 82, maxWidth: "infinity" }, ring(82, 10, ...inner(20, "tháng")),
+        VStack({ align: "leading", spacing: 0, ...LEFT }, HStack({ spacing: 6, maxWidth: "infinity" }, second("Chi hôm nay", 15, LEFT), mark(18), t("FinNote", 13, "semibold")), big(28), draft ? typing(15) : verdict(15, false))),
+      Spacer({ minLength: 8 }), keys);
+
+    // Prices: gold SJC per chỉ, its change since the last day seen; stocks against their last close, with their trend line
+    const mk = s.mk || {}, gh = mk.gh || {}, days = Object.keys(gh).map(Number).filter(k => k <= today).sort((a, b) => a - b), lastDay = days.filter(k => k < today).pop();
+    const marks = [{ head: "SJC · chỉ", v: mk.gold ? money(mk.gold.sell) : "–", p: mk.gold && lastDay ? pctOf(mk.gold.sell, gh[lastDay]) : null, h: days.map(k => gh[k]), none: "giá bán" },
+      ...STOCKS.map(k => { const x = (mk.st || {})[k]; return { head: k, v: x ? PRICE.format(x.p * 1000) : "–", p: x ? pctOf(x.p, x.prev) : null, h: x?.h || [], none: "–" }; })];
+    const tile = m => VStack({ align: "leading", spacing: 4, padding: 10, background: S.well, cornerRadius: 14, ...LEFT },
+      second(m.head, 13), t(m.v, 15, "semibold", { monospacedDigit: true }),
+      m.h.length > 1 ? Chart({ type: "line", data: m.h, color: tone(m.p), lineWidth: 2, smooth: true, xAxis: false, yAxis: false, fill: { from: 0.3, to: 0 }, height: 18, maxWidth: "infinity", label: "Xu hướng " + m.head })
+        : Capsule({ fill: INK15, height: 2, maxWidth: "infinity", margin: { vertical: 8 } }),
+      t(m.p == null ? m.none : sayPct(m.p), 13, "regular", { color: tone(m.p) }));
+    const date = formatOf("vi-VN", { weekday: "short", day: "numeric", month: "numeric", timeZone: "UTC" }).format(new Date(today * DAY));
+    const refresh = S.round("arrow-clockwise", "Làm mới giá", "refresh", {}, { frameAlign: "trailing" });
+    const brand = corner => HStack({ spacing: 8, height: 32, maxWidth: "infinity" }, mark(24), t("FinNote", 17, "semibold", LEFT), second(date, 13, { fixedSize: true }), corner ? refresh : null);
+    const main = (w, corner = true) => [brand(corner),
+      HStack({ spacing: 16, height: 112, margin: { top: 10, bottom: 12 }, maxWidth: "infinity" }, ring(112, 12, ...inner(28, "ngân sách")),
+        VStack({ align: "leading", spacing: 0, ...LEFT }, second("Đã chi hôm nay", 15), big(34), VStack({ padding: { top: 2 }, ...LEFT }, draft ? typing(15) : verdict(15, true)),
+          t("Tháng " + money(month) + " / " + money(BUDGET), 13, "regular", { color: spent ? OVER : S.gray, privacy: true, padding: { top: 6 } }))),
+      HStack({ spacing: 8, maxWidth: "infinity" }, marks.map(tile))];
+    // Larger sizes: the last 7 days, and the month by category as the legend of the ring
+    const week7 = (w, h, corner) => VStack({ align: "leading", spacing: 8, width: w }, HStack({ spacing: 8, height: corner ? 32 : 20, maxWidth: "infinity" },
+      t("7 ngày qua", 15, "semibold", LEFT), avg ? second("TB " + money(avg), 13, { privacy: true }) : null, corner ? refresh : null), history(week, today, avg, w, h));
+    const legend = VStack({ align: "leading", spacing: 8, maxWidth: "infinity" }, [[0, 1], [2, 3]].map(p => HStack({ spacing: 16, maxWidth: "infinity" }, p.map(i =>
+      HStack({ spacing: 8, ...LEFT }, Circle({ fill: CATS[i].color, width: 8, height: 8 }), muted(CATS[i].name, 13, LEFT), t(money(byMonth[i]), 13, "semibold", { color: byMonth[i] ? S.ink : S.muted, ...MINE }))))));
+
+    if (f === "large") return VStack(col, main(cw), Spacer({ minLength: 12 }), keys);
     if (f === "extraWide") { const half = (cw - 32) / 2;
+      const facts = HStack({ spacing: 12, maxWidth: "infinity" }, [["Hôm qua", before[0]], ["TB 7 ngày", avg], ["7 ngày qua", sum(week.map(x => x.v))]].map(([l, v]) =>
+        VStack({ align: "leading", spacing: 4, ...LEFT }, second(l, 13), t(money(v), 15, "semibold", MINE))));
       return HStack({ ...root, align: "top", spacing: 32 },
-        VStack({ align: "leading", spacing: 0, width: half, maxHeight: "infinity" }, head, leadRow, cats(true), Spacer({ minLength: 16 }), pads()),
-        VStack({ align: "leading", spacing: 0, width: half, maxHeight: "infinity" }, facts({ margin: { bottom: 16 } }), chart(half, ch - 98))); }
-    return VStack(col, head, leadRow, cats(true), facts({ margin: { top: 16 } }), chart(cw, ch - 403, { margin: { top: 16 } }),
-      pads({ margin: { top: 16 } }));
+        VStack({ align: "leading", spacing: 0, width: half, maxHeight: "infinity" }, main(half, false), Spacer({ minLength: 12 }), keys),
+        VStack({ align: "leading", spacing: 0, width: half, maxHeight: "infinity" }, week7(half, 92, refresh), VStack({ margin: { top: 16 } }, legend), Spacer({ minLength: 16 }), facts)); }
+    return VStack(col, main(cw), VStack({ margin: { top: 16 } }, week7(cw, 60)), VStack({ margin: { top: 16 } }, legend), Spacer({ minLength: 12 }), keys);
   },
   extraWide: ctx => widget.render(ctx),
   lockScreen: {
     circular: ctx => { const total = sum(dayList(ctx.state, dayOf(ctx.now, ctx.timeZone)));
       return VStack({ spacing: 0 }, Text("Chi", { font: 13, color: "secondary" }), Text(money(total), { font: 17, weight: "bold", lineLimit: 1, minScale: 0.6, privacy: true })); },
-    rectangular: ctx => { const list = dayList(ctx.state, dayOf(ctx.now, ctx.timeZone));
+    rectangular: ctx => { const s = ctx.state, today = dayOf(ctx.now, ctx.timeZone), q = partsOf(today);
+      const month = sum(Object.keys(s.log || {}).filter(k => { const p = partsOf(+k); return +k <= today && p.month === q.month && p.year === q.year; }).map(k => sum(s.log[k])));
       return VStack({ align: "leading", spacing: 0, maxWidth: "infinity", frameAlign: "leading" }, Text("Chi tiêu hôm nay", { font: 15, weight: "semibold", lineLimit: 1 }),
-        Text(money(sum(list)), { font: 15, lineLimit: 1, minScale: 0.6, privacy: true }),
-        Text(list.length ? list.length + " khoản" : "Chưa ghi khoản nào", { font: 15, lineLimit: 1, minScale: 0.6, color: "secondary" })); },
+        Text(money(sum(dayList(s, today))), { font: 15, lineLimit: 1, minScale: 0.6, privacy: true }),
+        Text(month > BUDGET ? "Vượt ngân sách" : "Tháng còn " + money(BUDGET - month), { font: 15, lineLimit: 1, minScale: 0.6, color: "secondary", privacy: true })); },
     inline: ctx => Text("Chi hôm nay " + money(sum(dayList(ctx.state, dayOf(ctx.now, ctx.timeZone)))), { privacy: true }),
   },
 };

@@ -1,15 +1,28 @@
-# Chi tiêu hôm nay — iPhone widget
+# FinNote · Tài chính — iPhone widget
 
-A Claude Home Screen / Lock Screen widget for logging today's spending: pick a
-category (Ăn uống, Di chuyển, Shopping, Khác — names and colors from
-`src/constants/finance.ts`), tap an amount, see today's total, the split by
-category and the last 7 days. Colors follow the app's dark theme
-(`src/assets/styles/base.css`).
+A Claude Home Screen / Lock Screen widget that brings a few FinNote features to
+the Home Screen:
 
-- Live widget: the Claude artifact "Chi tiêu hôm nay" (https://claude.ai/artifact/ViZh9iQWqxSmu5niCG5mLk).
+- **Today's spending**: pick a category (Ăn uống, Di chuyển, Shopping, Khác —
+  names and colors from `src/constants/finance.ts`), tap an amount or build a
+  custom one; today's total, compared with the 7-day average, and the last 7 days.
+- **Month budget** (constant `BUDGET`, 5,000,000đ): a ring of what was spent this
+  month, cut into the category colors, with the share in its middle.
+- **Brand**: the real FinNote logo, loaded from
+  `https://finnote-f4n.pages.dev/images/logo-512.png`, and the name "FinNote".
+- **Market**: SJC gold (per chỉ) and stock prices (constant `STOCKS`: FPT, VCB)
+  from the worker's public routes `/api/gold/prices` and
+  `/api/proxy/stock-history` (no login). VNINDEX is not supported by that route.
+
+Notes:
+
+- Live widget: the Claude artifact at https://claude.ai/artifact/ViZh9iQWqxSmu5niCG5mLk.
   This folder is a copy of its source, not what the iPhone runs.
-- Data lives only in the widget's own state on the phone. It is **not** synced
-  with FinNote: the transaction API needs a login token, which a widget must not hold.
+- Spending entries live only in the widget's own state on the phone. They are
+  **not** synced with FinNote: account data (wallets, transactions, debts,
+  reminders) needs a login token, which a widget must not hold.
+- Renaming or changing those public worker routes breaks the market part of the widget.
+  Moving or renaming `public/images/logo-512.png` breaks the logo.
 - Needs iOS 26.4+ and the newest Claude app.
 
 ## Changing it

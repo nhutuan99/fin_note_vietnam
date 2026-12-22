@@ -1,18 +1,21 @@
 {
- "skill": "0c962cd2.23f7ed1b",
+ "skill": "0c962cd2.9816369f",
  "harness": "1.1",
- "name": "Chi tiêu hôm nay",
- "prompt": "Widget riêng cho bản thân ở iPhone để theo dõi chi tiêu hôm nay: chọn danh mục chi tiêu (Ăn uống, Di chuyển, Shopping, Khác) rồi bấm nút số tiền để ghi một khoản chi vào danh mục đó, hoặc bấm Khác để cộng dần +1k, +10k, +100k thành số tiền tuỳ chọn rồi Ghi, xem tổng theo danh mục, tổng đã chi hôm nay, số khoản, và chi tiêu 7 ngày qua.",
+ "name": "FinNote · Tài chính",
+ "prompt": "Widget riêng cho bản thân ở iPhone, theo các tính năng của app FinNote: theo dõi chi tiêu hôm nay (chọn danh mục Ăn uống, Di chuyển, Shopping, Khác rồi bấm nút số tiền để ghi một khoản, hoặc Nhập để cộng dần +1k, +10k, +100k thành số tiền tuỳ chọn rồi Ghi), tổng theo danh mục, số khoản, chi tiêu 7 ngày qua, ngân sách tháng 5 triệu, giá vàng SJC và giá cổ phiếu (chỉ xem giá) từ server FinNote. Số liệu của bản thân là phần chính; UI ấn tượng, sang, hợp concept app FinNote, màu tím đậm, có logo và tên FinNote.",
  "look": {
   "level": 3,
-  "style": "Calm card",
-  "idea": "How much I have spent today",
-  "hero": "today's spending total, with the count of entries under it",
-  "archetype": "number",
-  "palette": "FinNote dark theme in both modes: black ground, white ink, violet #7C6FF7 accent for the day bars and main button",
-  "type": "default, hero 34"
+  "style": "Budget ring",
+  "idea": "What I spent today, against my month budget",
+  "hero": "the total of today beside the budget ring, its arcs in the category colors and the share in its middle; price tiles with trend lines",
+  "archetype": "ring",
+  "palette": "violet-black ground #0B0A12, wells #18161F, white ink; deep royal violet keys #7C3AED to #4B32D4; FinNote brand gradient #F0709A to #7C6FF7 on today; the real FinNote logo image; category colors; up #34D399, down #FB7185",
+  "type": "default, hero 34, 28 in medium"
  },
- "hosts": [],
+ "hosts": [
+  "smart-note-api.smart-note.workers.dev",
+  "finnote-f4n.pages.dev"
+ ],
  "location": false,
  "settings": [],
  "connector": null,
@@ -21,6 +24,11 @@
    "kind": "clock",
    "origin": "inferred",
    "every": 1440
+  },
+  {
+   "kind": "poll",
+   "origin": "inferred",
+   "minutes": 30
   }
  ]
 }
