@@ -39,6 +39,9 @@ self.addEventListener('fetch', (event) => {
   // 3. Skip API routes — always go direct to network
   if (url.pathname.startsWith('/api')) return
 
+  //    …and the widget script: Settings copies it to the phone, so an old copy would be installed
+  if (url.pathname.startsWith('/widgets/')) return
+
   // 4. Skip browser extension requests
   if (url.protocol === 'chrome-extension:' || url.protocol === 'moz-extension:') return
 

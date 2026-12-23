@@ -701,23 +701,26 @@ export default {
       rotate: 'Tạo khoá mới',
       revoke: 'Thu hồi',
       copyKey: 'Sao chép khoá',
-      copyScript: 'Sao chép script',
+      copyScript: 'Sao chép script không kèm khoá',
+      copyWithKey: 'Sao chép script kèm khoá',
       copied: 'Đã sao chép',
       copyFailed: 'Không sao chép được, hãy chọn và sao chép thủ công',
-      showOnce: 'Khoá chỉ hiện một lần. Sao chép và dán vào Scriptable ngay.',
+      showOnce:
+        'Bấm "Sao chép script kèm khoá" rồi dán vào Scriptable. Khoá chỉ hiện một lần. Đừng gửi khoá hay bản script này cho ai.',
       rotateTitle: 'Tạo khoá mới?',
-      rotateMessage: 'Khoá cũ sẽ ngừng hoạt động. Widget đang dùng khoá cũ phải nhập khoá mới.',
+      rotateMessage: 'Khoá cũ sẽ ngừng hoạt động. Bạn cần dán lại script kèm khoá mới vào Scriptable.',
       revokeTitle: 'Thu hồi khoá widget?',
       revokeMessage: 'Widget trên iPhone sẽ không tải được dữ liệu nữa.',
       revoked: 'Đã thu hồi khoá widget',
       loadError: 'Không tải được trạng thái khoá widget',
       steps: 'Cách cài',
       step1: 'Cài app Scriptable từ App Store.',
-      step2: 'Bấm "Sao chép script", mở Scriptable, tạo script mới (+) và dán vào.',
+      step2:
+        'Bấm "Tạo khoá widget" (hoặc "Tạo khoá mới") ở trên, rồi bấm "Sao chép script kèm khoá".',
       step3:
-        'Quay lại đây, bấm "Tạo khoá widget" (hoặc "Tạo khoá mới") rồi bấm nút sao chép cạnh khoá. Mở Scriptable và bấm vào script vừa tạo để chạy: khoá được điền sẵn, bấm Lưu.',
+        'Mở Scriptable, bấm + để tạo script, dán vào rồi bấm Done. Nếu đã có script FinNote thì mở nó, xoá hết nội dung cũ và dán đè, đừng tạo thêm cái mới.',
       step4:
-        'Thêm widget Scriptable lên màn hình chính, chạm giữ → Sửa widget → chọn script vừa tạo.',
+        'Thêm widget Scriptable lên màn hình chính, chạm giữ → Sửa widget → chọn script FinNote.',
       step5:
         'Chạy lại script trong Scriptable để chọn thông tin hiển thị (tổng tài sản, vàng, chứng khoán…) hoặc ẩn số tiền. Widget đổi theo khi iOS làm mới, có thể sau vài phút.',
       showScript: 'Hiện script'

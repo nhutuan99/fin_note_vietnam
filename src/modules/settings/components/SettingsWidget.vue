@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useUiStore } from '@/stores/ui'
 import { httpClient } from '@/shared/api/httpClient'
@@ -21,13 +21,24 @@ const loading = ref(false)
 const newKey = ref('')
 const script = ref('')
 const showScript = ref(false)
+// The empty key line of the public script. The key is put in here, on the user's device only
+const KEY_LINE = "const BUILT_IN_KEY = ''"
+const scriptWithKey = computed(() =>
+  newKey.value && script.value.includes(KEY_LINE)
+    ? script.value.replace(KEY_LINE, `const BUILT_IN_KEY = '${newKey.value}'`)
+    : ''
+)
 
-onMounted(async () => {
-  // The script is fetched now: on iOS a copy after an await in the click no longer counts as the tap
-  fetch(WIDGET_SCRIPT_PATH)
+function loadScript() {
+  return fetch(WIDGET_SCRIPT_PATH)
     .then((r) => (r.ok ? r.text() : ''))
     .then((text) => (script.value = text))
     .catch(() => {})
+}
+
+onMounted(async () => {
+  // The script is fetched now: on iOS a copy after an await in the click no longer counts as the tap
+  loadScript()
   try {
     status.value = await httpClient.get<KeyStatus>('/api/widget/key')
   } catch {
@@ -40,23 +51,15 @@ function formatDate(iso?: string) {
 }
 
 function copy(text: string) {
-  if (!text || !navigator.clipboard) {
-    ui.showToast('error', t('settings.widget.copyFailed'))
-    return
-  }
-  navigator.clipboard.writeText(text).then(
-    () => ui.showToast('success', t('settings.widget.copied')),
-    () => ui.showToast('error', t('settings.widget.copyFailed'))
-  )
-}
-
-function copyScript() {
-  if (!script.value) {
+  // The script is shown, to be selected by hand
+  const failed = () => {
     showScript.value = true
     ui.showToast('error', t('settings.widget.copyFailed'))
-    return
   }
-  copy(script.value)
+  if (!text || !navigator.clipboard) return failed()
+  navigator.clipboard
+    .writeText(text)
+    .then(() => ui.showToast('success', t('settings.widget.copied')), failed)
 }
 
 async function createKey() {
@@ -69,6 +72,8 @@ async function createKey() {
     if (!ok) return
   }
   loading.value = true
+  // The key is shown once, so the script it goes into must be here first
+  if (!script.value) await loadScript()
   try {
     const data = await httpClient.post<{ key: string; last4: string; createdAt: string }>(
       '/api/widget/key',
@@ -116,7 +121,7 @@ async function revokeKey() {
 
       <!-- Key status and actions -->
       <div class="flex flex-wrap items-center gap-3">
-        <div class="flex min-w-0 flex-1 items-center gap-2">
+        <div class="flex w-full min-w-0 items-center gap-2 sm:w-auto sm:flex-1">
           <KeyRound
             :size="18"
             class="text-accent shrink-0"
@@ -170,6 +175,14 @@ async function revokeKey() {
             <Copy :size="16" />
           </button>
         </div>
+        <button
+          class="btn-primary w-full disabled:opacity-50"
+          :disabled="!scriptWithKey"
+          @click="copy(scriptWithKey)"
+        >
+          <Copy :size="16" />
+          {{ t('settings.widget.copyWithKey') }}
+        </button>
       </div>
 
       <!-- Setup steps -->
@@ -196,7 +209,7 @@ async function revokeKey() {
         <div class="mt-3 flex flex-wrap gap-2">
           <button
             class="btn-secondary"
-            @click="copyScript"
+            @click="copy(script)"
           >
             <Copy :size="16" />
             {{ t('settings.widget.copyScript') }}
@@ -210,7 +223,7 @@ async function revokeKey() {
         </div>
         <textarea
           v-if="showScript"
-          :value="script"
+          :value="scriptWithKey || script"
           readonly
           rows="8"
           class="bg-bg-surface border-border-default text-text-secondary mt-3 w-full rounded-lg border p-2 font-mono text-xs"

@@ -1,12 +1,15 @@
 // FinNote widget for Scriptable (https://scriptable.app) — your real FinNote spending on the iPhone Home Screen.
 //
-// Setup: in Scriptable make a new script and paste this file. Then FinNote → Settings → Security
-// → iPhone widget → "Create widget key" and copy it. Run this script in the Scriptable app: a key
-// on the clipboard is filled in, tap Save (it is kept in Scriptable's Keychain, never in this
-// file). Then add a Scriptable widget to the Home Screen, edit it and choose this script.
-// A key pasted into the widget's Parameter field is saved too when none is saved yet: clear
-// that field after the first refresh, since iOS keeps it in plain text. Run the script again in
-// the app to choose what the widget shows, hide the amounts, or change or remove the key.
+// Setup: FinNote → Settings → Security → iPhone widget → "Create widget key", then "Copy script
+// with key". Paste it into a new script in Scriptable, add a Scriptable widget to the Home Screen,
+// edit it and choose this script. A copy with your key in it is yours alone: do not share it.
+//
+// Run it in the Scriptable app to choose what the widget shows or to hide the amounts. To change
+// the key, paste a new copy over this one.
+//
+// With a copy that has no key: run it and paste the key, which is kept in Scriptable's Keychain
+// (its menu can change or remove it). A key pasted into the widget's Parameter field is saved too
+// when none is saved yet: clear that field after the first refresh, since iOS keeps it in plain text.
 //
 // The key can only read a summary (totals by day, month and category, and the totals of your
 // wallets, gold, stocks and funds).
@@ -16,6 +19,8 @@ const API = 'https://smart-note-api.smart-note.workers.dev/api/widget/summary'
 const SITE = 'https://finnote-f4n.pages.dev/'
 const LOGO_URL = SITE + 'images/logo-512.png'
 const KEY_NAME = 'finnote_widget_key'
+// Filled in by FinNote's "Copy script with key", on the user's own device. Empty in the public file
+const BUILT_IN_KEY = ''
 const REFRESH_MINUTES = 15
 
 // FinNote's look: violet-black ground, its violet and pink, green/rose for good/bad
@@ -134,8 +139,11 @@ async function menu() {
   a.addAction('Xem trước widget')
   a.addAction('Chọn thông tin hiển thị')
   a.addAction(prefs.hidden ? 'Hiện số tiền' : 'Ẩn số tiền')
-  a.addAction('Đổi khoá')
-  a.addDestructiveAction('Xoá khoá khỏi máy')
+  // A key in the script itself is changed by pasting a new copy of the script
+  if (!validKey(BUILT_IN_KEY)) {
+    a.addAction('Đổi khoá')
+    a.addDestructiveAction('Xoá khoá khỏi máy')
+  }
   a.addCancelAction('Đóng')
   const i = await a.present()
   if (i === -1) return undefined
@@ -444,7 +452,8 @@ function build(res, img, family) {
     return w
   }
   if (res.state === 'badkey') {
-    message(w, 'Khoá không hợp lệ', 'Tạo khoá mới trong FinNote → Cài đặt → Bảo mật, rồi chạy lại script.')
+    const next = validKey(BUILT_IN_KEY) ? 'dán lại script kèm khoá.' : 'chạy lại script và đổi khoá.'
+    message(w, 'Khoá không hợp lệ', 'Tạo khoá mới trong Cài đặt của FinNote, rồi ' + next)
     return w
   }
   if (!res.data) {
@@ -546,6 +555,8 @@ function build(res, img, family) {
 
 // ── Run ──
 let key = Keychain.contains(KEY_NAME) ? Keychain.get(KEY_NAME) : null
+// Saved too, so that a later copy of the script without the key goes on working
+if (validKey(BUILT_IN_KEY) && key !== BUILT_IN_KEY) key = saveKey(BUILT_IN_KEY)
 // A key typed into the widget's Parameter field (Edit Widget) is saved when none is saved yet, so
 // a key changed or removed in the app is not written back by the next widget refresh
 const param = cleanKey(args.widgetParameter)

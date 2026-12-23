@@ -57,7 +57,12 @@ total assets, cash, gold, stocks, funds, the last 7 days and the month by catego
   in `public/_redirects` so the SPA fallback does not answer it). Settings → Security →
   iPhone widget copies it to the clipboard.
 - **Key**: Settings → Security → iPhone widget makes a read-only key `fnw_…` (64 hex).
-  It is shown once; the user pastes it into Scriptable, which keeps it in its Keychain.
+  It is shown once. "Copy script with key" fills it into the script's empty
+  `BUILT_IN_KEY` line in the browser, so the pasted script works with no key prompt; the
+  public file never holds a key. (Keep that line as `const BUILT_IN_KEY = ''`:
+  `SettingsWidget.vue` looks for it.) The script also saves the key in Scriptable's
+  Keychain, so later updates can use "Copy script without key". With no key in the
+  script, it asks for one.
   The worker stores only its SHA-256: `widget-keys/{hash}` → user, and
   `users/{id}/widget-key` (hash, last 4, date). 1 key per user: a new key retires the
   old one, and deleting the account removes it.
