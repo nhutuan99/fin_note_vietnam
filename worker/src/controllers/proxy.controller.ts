@@ -161,9 +161,58 @@ export async function handleProxyExchangeRate(request: Request): Promise<Respons
   }
 }
 
+type Failure = { error: string; status: number }
+
+/**
+ * Latest stock price in thousand VND, from DNSE. Never throws.
+ * Cached in memory/edge (not KV) to prevent rate limits. `symbol` is upper case.
+ */
+export async function fetchStockPrice(
+  symbol: string,
+  force = false,
+  signal?: AbortSignal
+): Promise<{ price: number } | Failure> {
+  const cacheKey = `public/stocks/${symbol}`
+  const now = Date.now()
+
+  try {
+    // Try cache first (valid for 5 minutes)
+    if (!force) {
+      const cached = await getCached<any>(cacheKey)
+      if (cached) {
+        if (now - cached.timestamp < 5 * 60 * 1000) {
+          return { price: cached.price }
+        }
+      }
+    }
+
+    // Fetch new price
+    const to = Math.floor(now / 1000)
+    const from = to - 86400 * 15 // Last 15 days to handle holidays
+    const res = await fetch(`${ENTRADE_CHART_API}?from=${from}&to=${to}&symbol=${symbol}&resolution=1D`, { signal })
+
+    if (!res.ok) {
+      return { error: `DNSE API HTTP ${res.status}`, status: 502 }
+    }
+
+    const data = await res.json() as any
+    if (!data || !data.c || data.c.length === 0) {
+      return { error: 'Symbol not found or no data', status: 404 }
+    }
+
+    const currentPrice = data.c[data.c.length - 1]
+
+    // Cache the result
+    await setCached(cacheKey, { price: currentPrice, timestamp: now }, 3600)
+
+    return { price: currentPrice }
+  } catch (err: any) {
+    return { error: err.message, status: 500 }
+  }
+}
+
 /**
  * Handle /api/proxy/stock-price
- * Fetch from DNSE API, cached in memory/edge (not KV) to prevent rate limits
  */
 export async function handleProxyStockPrice(request: Request): Promise<Response> {
   const url = new URL(request.url)
@@ -174,46 +223,9 @@ export async function handleProxyStockPrice(request: Request): Promise<Response>
     return errorResponse('Missing symbol query parameter', 400)
   }
 
-  const cacheKey = `public/stocks/${symbol}`
-  const now = Date.now()
-
-  try {
-    // Try cache first (valid for 5 minutes)
-    if (!force) {
-      const cached = await getCached<any>(cacheKey)
-      if (cached) {
-        if (now - cached.timestamp < 5 * 60 * 1000) {
-          return jsonResponse({ success: true, data: { currentPrice: cached.price, symbol } })
-        }
-      }
-    }
-
-    // Fetch new price
-    const to = Math.floor(now / 1000)
-    const from = to - 86400 * 15 // Last 15 days to handle holidays
-    const res = await fetch(`${ENTRADE_CHART_API}?from=${from}&to=${to}&symbol=${symbol}&resolution=1D`)
-
-    if (!res.ok) {
-      return errorResponse(`DNSE API HTTP ${res.status}`, 502)
-    }
-
-    const data = await res.json() as any
-    if (!data || !data.c || data.c.length === 0) {
-      return errorResponse('Symbol not found or no data', 404)
-    }
-
-    const currentPrice = data.c[data.c.length - 1]
-
-    // Cache the result
-    await setCached(cacheKey, { price: currentPrice, timestamp: now }, 3600)
-
-    return jsonResponse({
-      success: true,
-      data: { currentPrice, symbol }
-    })
-  } catch (err: any) {
-    return errorResponse(err.message, 500)
-  }
+  const res = await fetchStockPrice(symbol, force)
+  if ('error' in res) return errorResponse(res.error, res.status)
+  return jsonResponse({ success: true, data: { currentPrice: res.price, symbol } })
 }
 
 /**
@@ -340,17 +352,14 @@ const FMARKET_HEADERS = {
 }
 
 /**
- * GET /api/proxy/fund-nav?symbol=SSISCA
- * Fetch current NAV for one fund symbol from Fmarket.
+ * Current NAV (VND) of one fund, from Fmarket. Never throws. `symbol` is upper case.
  * Cache: 4 hours (NAV is published daily at T+1)
  */
-export async function handleProxyFundNav(request: Request): Promise<Response> {
-  const url = new URL(request.url)
-  const symbol = url.searchParams.get('symbol')?.toUpperCase()
-  const force = url.searchParams.get('force') === 'true' || url.searchParams.get('force') === '1'
-
-  if (!symbol) return errorResponse('Missing symbol', 400)
-
+export async function fetchFundNav(
+  symbol: string,
+  force = false,
+  signal?: AbortSignal
+): Promise<{ nav: number; fundName?: string; productId?: number } | Failure> {
   const cacheKey = `public/funds/nav/${symbol}`
   const now = Date.now()
 
@@ -360,7 +369,7 @@ export async function handleProxyFundNav(request: Request): Promise<Response> {
       const parsed = await getCached<any>(cacheKey)
       if (parsed) {
         if (now - parsed.timestamp < 4 * 60 * 60 * 1000) {
-          return jsonResponse({ success: true, data: { nav: parsed.nav, symbol } })
+          return { nav: parsed.nav }
         }
       }
     }
@@ -368,6 +377,7 @@ export async function handleProxyFundNav(request: Request): Promise<Response> {
     // POST to Fmarket filter with exact symbol search
     const res = await fetch(`${FMARKET_API_BASE}/products/filter`, {
       method: 'POST',
+      signal,
       headers: FMARKET_HEADERS,
       body: JSON.stringify({
         types: ['NEW_FUND', 'TRADING_FUND'],
@@ -385,22 +395,38 @@ export async function handleProxyFundNav(request: Request): Promise<Response> {
       })
     })
 
-    if (!res.ok) return errorResponse(`Fmarket API HTTP ${res.status}`, 502)
+    if (!res.ok) return { error: `Fmarket API HTTP ${res.status}`, status: 502 }
 
     const data = await res.json() as any
     const fund = data?.data?.rows?.find((f: any) =>
       f.shortName?.toUpperCase() === symbol || f.name?.toUpperCase().includes(symbol)
     )
 
-    if (!fund) return errorResponse('Fund not found', 404)
+    if (!fund) return { error: 'Fund not found', status: 404 }
 
     const nav = fund.nav || fund.navCurrent || 0
     await setCached(cacheKey, { nav, timestamp: now }, 14400)
 
-    return jsonResponse({ success: true, data: { nav, symbol, fundName: fund.name, productId: fund.id } })
+    return { nav, fundName: fund.name, productId: fund.id }
   } catch (err: any) {
-    return errorResponse(err.message, 500)
+    return { error: err.message, status: 500 }
   }
+}
+
+/**
+ * GET /api/proxy/fund-nav?symbol=SSISCA
+ */
+export async function handleProxyFundNav(request: Request): Promise<Response> {
+  const url = new URL(request.url)
+  const symbol = url.searchParams.get('symbol')?.toUpperCase()
+  const force = url.searchParams.get('force') === 'true' || url.searchParams.get('force') === '1'
+
+  if (!symbol) return errorResponse('Missing symbol', 400)
+
+  const res = await fetchFundNav(symbol, force)
+  if ('error' in res) return errorResponse(res.error, res.status)
+  const { nav, ...info } = res
+  return jsonResponse({ success: true, data: { nav, symbol, ...info } })
 }
 
 /**

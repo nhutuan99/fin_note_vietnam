@@ -191,6 +191,7 @@ async function revokeKey() {
           <li>{{ t('settings.widget.step2') }}</li>
           <li>{{ t('settings.widget.step3') }}</li>
           <li>{{ t('settings.widget.step4') }}</li>
+          <li>{{ t('settings.widget.step5') }}</li>
         </ol>
         <div class="mt-3 flex flex-wrap gap-2">
           <button

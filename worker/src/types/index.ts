@@ -193,6 +193,13 @@ export interface WidgetKeyData {
   createdAt: string
 }
 
+export interface WidgetHoldings {
+  value: number
+  cost: number
+  /** How much of the value uses the buy price, for want of a live price */
+  estimated: 'none' | 'part' | 'all'
+}
+
 /** What GET /api/widget/summary returns: totals only, no transaction text */
 export interface WidgetSummary {
   date: string
@@ -200,6 +207,16 @@ export interface WidgetSummary {
   month: { month: string; expense: number; budget: number | null; byCategory: { category: string; total: number }[] }
   week: { date: string; expense: number }[]
   wallets: { total: number; count: number }
+  /** Only with `?assets=1`, and left out if it could not be read. A kind the user has none of is null */
+  assets?: {
+    /** Net worth as the app shows it: wallets + stocks + funds */
+    total: number
+    /** Wallets without the gold ones */
+    cash: number
+    gold: { value: number; qtyChi: number } | null
+    stocks: WidgetHoldings | null
+    funds: WidgetHoldings | null
+  }
 }
 
 export interface SavingsGoalData {

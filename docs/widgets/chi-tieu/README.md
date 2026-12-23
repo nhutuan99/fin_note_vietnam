@@ -40,7 +40,17 @@ here. Editing these files alone changes nothing on the phone.
 
 A second widget, for the free [Scriptable](https://scriptable.app) app, that shows
 the user's own FinNote data: today's spending, the month against the app's budget,
-the month by category, the last 7 days and the wallet total.
+total assets, cash, gold, stocks, funds, the last 7 days and the month by category.
+
+- **What it shows**: run the script in Scriptable → "Chọn thông tin hiển thị". The choice
+  is kept on the phone (`finnote-widget-prefs.json`) and holds for every FinNote widget
+  there. Small shows the first 2 items, medium up to 5 (6 with no budget ring), large as
+  many as fit. A kind the user holds none of is left out; `—` means it could not be read.
+- **Hiding amounts**: the eye on medium and large opens Scriptable and hides them, or asks
+  whether to show them once or again on the widget. Small has a single tap target (it
+  opens FinNote), so use the script's menu. Percentages stay. The Home Screen follows only
+  when iOS next refreshes the widget: Scriptable has no known way to force that.
+- **`≈`** before a gain or loss: some positions had no live price and count at the buy price.
 
 - **Script**: `public/widgets/finnote-scriptable.js`, served at
   `https://finnote-f4n.pages.dev/widgets/finnote-scriptable.js` (`/widgets/*` is listed
@@ -57,7 +67,12 @@ the month by category, the last 7 days and the wallet total.
     (5 KV reads: key index, user key, transactions, budget, wallets; a gold wallet adds
     the shared gold price cache) and returns totals only, no transaction text. Internal
     transfers are not counted; gold wallets use today's price, as in the app.
+    `&assets=1` (sent only when an asset item is chosen) adds `assets`: net worth, cash,
+    gold, stocks and funds, with no symbols. It costs 2 more KV reads and the market
+    prices, for the 12 largest symbols and within 4 s; the others count at the buy price.
   - `GET / POST / DELETE /api/widget/key` (JWT): status, create or rotate, revoke.
 - The worker is deployed by hand: `cd worker && npm run deploy`.
+- After a change to the script, users copy and paste it into Scriptable again. The key and
+  their choices stay on the phone.
 - Adding a category in the app: also add it to `CATS` in the script, or it shows
   the raw key in gray.

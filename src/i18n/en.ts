@@ -704,6 +704,8 @@ export default {
       step3:
         'Come back here, tap "Create widget key" (or "Create a new key"), then the copy button next to the key. In Scriptable tap the new script to run it: the key is filled in, tap Save.',
       step4: 'Add a Scriptable widget to the Home Screen, touch and hold → Edit Widget → pick the script.',
+      step5:
+        'Run the script again in Scriptable to choose what it shows (total assets, gold, stocks…) or hide the amounts. The widget follows when iOS refreshes it, which can take a few minutes.',
       showScript: 'Show script'
     },
     // App Installation (PWA)

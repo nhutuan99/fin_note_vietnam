@@ -716,7 +716,10 @@ export default {
       step2: 'Bấm "Sao chép script", mở Scriptable, tạo script mới (+) và dán vào.',
       step3:
         'Quay lại đây, bấm "Tạo khoá widget" (hoặc "Tạo khoá mới") rồi bấm nút sao chép cạnh khoá. Mở Scriptable và bấm vào script vừa tạo để chạy: khoá được điền sẵn, bấm Lưu.',
-      step4: 'Thêm widget Scriptable lên màn hình chính, chạm giữ → Sửa widget → chọn script vừa tạo.',
+      step4:
+        'Thêm widget Scriptable lên màn hình chính, chạm giữ → Sửa widget → chọn script vừa tạo.',
+      step5:
+        'Chạy lại script trong Scriptable để chọn thông tin hiển thị (tổng tài sản, vàng, chứng khoán…) hoặc ẩn số tiền. Widget đổi theo khi iOS làm mới, có thể sau vài phút.',
       showScript: 'Hiện script'
     },
     // App Installation (PWA)

@@ -6,9 +6,10 @@
 // file). Then add a Scriptable widget to the Home Screen, edit it and choose this script.
 // A key pasted into the widget's Parameter field is saved too when none is saved yet: clear
 // that field after the first refresh, since iOS keeps it in plain text. Run the script again in
-// the app to change or remove the key.
+// the app to choose what the widget shows, hide the amounts, or change or remove the key.
 //
-// The key can only read a summary (totals by day, month and category, wallet total).
+// The key can only read a summary (totals by day, month and category, and the totals of your
+// wallets, gold, stocks and funds).
 // Revoke it any time in FinNote's Settings.
 
 const API = 'https://smart-note-api.smart-note.workers.dev/api/widget/summary'
@@ -27,6 +28,7 @@ const C = {
   violet: new Color('#7C6FF7'),
   pink: new Color('#F0709A'),
   over: new Color('#FB7185'),
+  good: new Color('#34D399'),
   track: new Color('#FFFFFF', 0.12)
 }
 // The expense categories of FinNote (src/constants/finance.ts: EXPENSE_CATEGORIES)
@@ -53,10 +55,41 @@ const WEEKDAYS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7']
 const fm = FileManager.local()
 const CACHE = fm.joinPath(fm.documentsDirectory(), 'finnote-widget-cache.json')
 const LOGO = fm.joinPath(fm.documentsDirectory(), 'finnote-logo.png')
+const PREFS = fm.joinPath(fm.documentsDirectory(), 'finnote-widget-prefs.json')
 
-// 125k, 1,25tr, 0đ
+// ── What to show ──
+const ITEMS = {
+  today: 'Chi hôm nay',
+  budget: 'Ngân sách tháng',
+  total: 'Tổng tài sản (ví + chứng khoán + quỹ)',
+  cash: 'Tiền trong ví (không gồm vàng)',
+  gold: 'Vàng',
+  stocks: 'Chứng khoán',
+  funds: 'Quỹ',
+  week: '7 ngày qua (cỡ lớn)',
+  categories: 'Danh mục chi nhiều (cỡ lớn)'
+}
+const ASSETS = ['total', 'cash', 'gold', 'stocks', 'funds']
+const DEFAULT_SHOW = ['today', 'budget', 'total', 'gold', 'stocks', 'week', 'categories']
+const prefs = { hidden: false, show: DEFAULT_SHOW }
+try {
+  if (fm.fileExists(PREFS)) Object.assign(prefs, JSON.parse(fm.readString(PREFS)))
+} catch (e) {}
+if (!Array.isArray(prefs.show)) prefs.show = DEFAULT_SHOW
+const savePrefs = () => fm.writeString(PREFS, JSON.stringify(prefs))
+const shows = (id) => prefs.show.includes(id)
+
+// 125k, 1,25tr, 1,25 tỷ, -300k, 0đ
 const NF = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 })
-const money = (v) => (!(v > 0) ? '0đ' : v < 1e6 ? Math.round(v / 1000) + 'k' : NF.format(v / 1e6) + 'tr')
+const money = (v) => {
+  if (v < 0) return '-' + money(-v)
+  if (!(v > 0)) return '0đ'
+  return v < 1e6 ? Math.round(v / 1000) + 'k' : v < 1e9 ? NF.format(v / 1e6) + 'tr' : NF.format(v / 1e9) + ' tỷ'
+}
+// Every amount on the widget goes through here, so that hiding misses none
+let hidden = prefs.hidden
+const secret = (s) => (hidden ? '******' : s)
+const amt = (v) => secret(money(v))
 const pad = (n) => String(n).padStart(2, '0')
 const localDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 
@@ -93,19 +126,24 @@ async function askKey() {
   }
 }
 
-async function keyMenu() {
-  const has = Keychain.contains(KEY_NAME)
-  if (!has) return askKey()
+// Resolves to the key to preview the widget with (null: none), or undefined to stop
+async function menu() {
+  if (!Keychain.contains(KEY_NAME)) return askKey()
   const a = new Alert()
   a.title = 'FinNote widget'
   a.addAction('Xem trước widget')
+  a.addAction('Chọn thông tin hiển thị')
+  a.addAction(prefs.hidden ? 'Hiện số tiền' : 'Ẩn số tiền')
   a.addAction('Đổi khoá')
   a.addDestructiveAction('Xoá khoá khỏi máy')
   a.addCancelAction('Đóng')
   const i = await a.present()
+  if (i === -1) return undefined
+  if (i === 1) await chooseItems()
+  if (i === 2 && !(await setHidden(!prefs.hidden))) return undefined
   // A cancelled change keeps the key already saved
-  if (i === 1) return (await askKey()) ?? Keychain.get(KEY_NAME)
-  if (i === 2) {
+  if (i === 3) await askKey()
+  if (i === 4) {
     Keychain.remove(KEY_NAME)
     if (fm.fileExists(CACHE)) fm.remove(CACHE)
     const done = new Alert()
@@ -115,7 +153,55 @@ async function keyMenu() {
     await done.present()
     return null
   }
-  return i === 0 ? Keychain.get(KEY_NAME) : undefined
+  return Keychain.get(KEY_NAME)
+}
+
+async function chooseItems() {
+  const table = new UITable()
+  table.showSeparators = true
+  const draw = () => {
+    table.removeAllRows()
+    const head = new UITableRow()
+    head.height = 64
+    head.addText('Chọn thông tin hiển thị', 'Bấm để bật hoặc tắt. Mục bạn không có (ví dụ không giữ vàng) sẽ không hiện.')
+    table.addRow(head)
+    for (const id of Object.keys(ITEMS)) {
+      const row = new UITableRow()
+      row.dismissOnSelect = false
+      row.addText((shows(id) ? '✅  ' : '⬜️  ') + ITEMS[id])
+      row.onSelect = () => {
+        // Kept in the order of ITEMS, which is the order on the widget
+        prefs.show = Object.keys(ITEMS).filter((x) => (x === id ? !shows(id) : shows(x)))
+        savePrefs()
+        draw()
+        table.reload()
+      }
+      table.addRow(row)
+    }
+  }
+  draw()
+  await table.present()
+  // These 2 are only on the large widget, so that is the size to preview
+  if (shows('week') || shows('categories')) family = 'large'
+}
+
+// Hiding is done at once. Showing always asks, since any link can open this script. False: cancelled
+async function setHidden(hide) {
+  if (!hide) {
+    const a = new Alert()
+    a.title = 'Hiện số tiền?'
+    a.message = 'Widget ngoài màn hình chính đổi theo khi iOS làm mới nó, có thể sau vài phút.'
+    a.addAction('Chỉ xem một lần')
+    a.addAction('Hiện lại trên widget')
+    a.addCancelAction('Huỷ')
+    const i = await a.present()
+    if (i === -1) return false
+    hidden = false
+    if (i === 0) return true
+  }
+  hidden = prefs.hidden = hide
+  savePrefs()
+  return true
 }
 
 // ── Data ──
@@ -124,7 +210,8 @@ async function loadData(key) {
   if (!key) return { state: 'nokey' }
   const cached = fm.fileExists(CACHE) ? JSON.parse(fm.readString(CACHE)) : null
   try {
-    const req = new Request(API + '?date=' + localDate(new Date()))
+    const assets = ASSETS.some(shows) ? '&assets=1' : ''
+    const req = new Request(API + '?date=' + localDate(new Date()) + assets)
     req.headers = { Authorization: 'Bearer ' + key }
     req.timeoutInterval = 10
     const body = await req.loadJSON()
@@ -185,7 +272,7 @@ function ring(d, size, width) {
     }
   }
   const over = m.budget > 0 && m.expense > m.budget
-  const share = m.budget > 0 ? Math.round((m.expense / m.budget) * 100) + '%' : money(m.expense)
+  const share = m.budget > 0 ? Math.round((m.expense / m.budget) * 100) + '%' : amt(m.expense)
   ctx.setTextAlignedCenter()
   ctx.setFont(Font.boldSystemFont(size * 0.2))
   ctx.setTextColor(over ? C.over : C.ink)
@@ -232,6 +319,18 @@ function text(stack, s, size, color = C.ink, weight = 'regular') {
   return t
 }
 
+// The eye says what it does (set=hide or set=show), as the widget can be older than the prefs
+function eye(h, family) {
+  const e = h.addStack()
+  e.size = new Size(34, 24)
+  e.centerAlignContent()
+  const link = URLScheme.forRunningScript()
+  e.url = link + (link.includes('?') ? '&' : '?') + 'set=' + (hidden ? 'show' : 'hide') + '&family=' + family
+  const i = e.addImage(SFSymbol.named(hidden ? 'eye.slash' : 'eye').image)
+  i.imageSize = new Size(18, 14)
+  i.tintColor = C.gray
+}
+
 function header(w, img, res, family) {
   const h = w.addStack()
   h.centerAlignContent()
@@ -243,10 +342,13 @@ function header(w, img, res, family) {
   }
   text(h, 'FinNote', 13, C.ink, 'semibold')
   h.addSpacer()
-  if (family !== 'small' && res.at) {
+  if (family === 'small') return
+  if (res.at) {
     const when = new Date(res.at)
     text(h, (res.state === 'offline' ? 'Offline · ' : '') + pad(when.getHours()) + ':' + pad(when.getMinutes()), 11, C.muted)
   }
+  // A small widget has 1 tap target, which opens FinNote
+  if (res.data) eye(h, family)
 }
 
 function message(w, title, line) {
@@ -258,10 +360,82 @@ function message(w, title, line) {
   w.addSpacer()
 }
 
+// 2 cây 5 chỉ
+function goldQty(chi) {
+  const cay = Math.floor(chi / 10)
+  const rest = Math.round((chi - cay * 10) * 100) / 100
+  return [cay && cay + ' cây', (rest || !cay) && NF.format(rest) + ' chỉ'].filter(Boolean).join(' ')
+}
+
+// { label, value, sub, color } of an item, or null when the user holds none of it
+function tile(id, d) {
+  const m = d.month
+  if (id === 'today') {
+    return { label: 'Đã chi hôm nay', value: amt(d.today.expense), sub: d.today.count ? d.today.count + ' khoản' : 'Chưa có khoản' }
+  }
+  if (id === 'budget') {
+    if (!(m.budget > 0)) return { label: 'Đã chi tháng này', value: amt(m.expense), sub: 'Chưa đặt ngân sách' }
+    const left = m.budget - m.expense
+    const used = 'Đã chi ' + Math.round((m.expense / m.budget) * 100) + '%'
+    return left < 0
+      ? { label: 'Vượt ngân sách', value: amt(-left), sub: used, color: C.over }
+      : { label: 'Còn tháng này', value: amt(left), sub: used }
+  }
+  const label = { total: 'Tổng tài sản', cash: 'Tiền trong ví', gold: 'Vàng', stocks: 'Chứng khoán', funds: 'Quỹ' }[id]
+  // Not read (an older offline copy, or the server could not): not the same as holding none
+  if (!d.assets) return { label, value: '—', sub: 'Chưa tải được' }
+  const x = d.assets[id]
+  if (x === null) return null
+  if (id === 'total' || id === 'cash') return { label, value: amt(x), sub: id === 'total' ? 'Ví và đầu tư' : 'Không gồm vàng' }
+  if (id === 'gold') return { label, value: amt(x.value), sub: secret(goldQty(x.qtyChi)) }
+  if (x.estimated === 'all' || !(x.cost > 0)) return { label, value: amt(x.value), sub: 'Theo giá mua' }
+  const gain = x.value - x.cost
+  const pct = (gain < 0 ? '-' : '+') + NF.format(Math.round(Math.abs(gain / x.cost) * 1000) / 10) + '%'
+  return {
+    label,
+    value: amt(x.value),
+    // ≈: a live price is missing for some of them, so these count at the buy price
+    sub: (x.estimated === 'part' ? '≈ ' : '') + (hidden ? pct : (gain < 0 ? '' : '+') + money(gain) + ' ' + pct),
+    subColor: gain < 0 ? C.over : C.good
+  }
+}
+
+// 1 line of text at the start of its column
+function line(col, s, size, color, weight) {
+  const row = col.addStack()
+  const t = text(row, s, size, color, weight)
+  t.minimumScaleFactor = 0.6
+  row.addSpacer()
+}
+
+const TILE_W = 96
+const TILE_H = 45
+// Tiles in rows of `columns`, all of 1 width, so that the columns line up
+function grid(parent, tiles, columns) {
+  for (let r = 0; r < tiles.length; r += columns) {
+    if (r) parent.addSpacer(4)
+    const row = parent.addStack()
+    for (let c = 0; c < columns; c++) {
+      if (c) row.addSpacer()
+      const col = row.addStack()
+      col.layoutVertically()
+      col.size = new Size(TILE_W, TILE_H)
+      const t = tiles[r + c]
+      if (!t) {
+        col.addSpacer()
+        continue
+      }
+      line(col, t.label, 11, C.gray)
+      line(col, t.value, 16, t.color || C.ink, 'bold')
+      line(col, t.sub, 10, t.subColor || C.muted)
+    }
+  }
+}
+
 function build(res, img, family) {
   const w = new ListWidget()
   w.backgroundColor = C.ground
-  w.setPadding(14, 16, 14, 16)
+  w.setPadding(12, 16, 12, 16)
   w.url = SITE
   w.refreshAfterDate = new Date(Date.now() + REFRESH_MINUTES * 60 * 1000)
   header(w, img, res, family)
@@ -279,63 +453,92 @@ function build(res, img, family) {
   }
   const d = res.data
   const m = d.month
-  const over = m.budget > 0 && m.expense > m.budget
-  const monthLine = m.budget > 0 ? (over ? 'Vượt ngân sách ' + money(m.expense - m.budget) : 'Còn ' + money(m.budget - m.expense) + ' tháng này') : 'Tháng ' + money(m.expense)
-
-  if (family === 'small') {
-    w.addSpacer(8)
-    text(w, 'Đã chi hôm nay', 12, C.gray)
-    const big = text(w, money(d.today.expense), 28, C.ink, 'bold')
-    big.minimumScaleFactor = 0.6
-    w.addSpacer()
-    const row = w.addStack()
-    row.centerAlignContent()
-    row.addImage(ring(d, 44, 6)).imageSize = new Size(44, 44)
-    row.addSpacer(8)
-    const col = row.addStack()
-    col.layoutVertically()
-    text(col, d.today.count + ' khoản', 12, C.gray)
-    const ml = text(col, monthLine, 11, over ? C.over : C.muted)
-    ml.lineLimit = 2
+  const ids = prefs.show.filter((id) => ITEMS[id] && id !== 'week' && id !== 'categories')
+  const tiles = ids.map((id) => ({ id, ...tile(id, d) })).filter((t) => t.label)
+  const isLarge = family !== 'small' && family !== 'medium'
+  if (!tiles.length && !(isLarge && (shows('week') || shows('categories')))) {
+    if (shows('week') || shows('categories')) message(w, 'Cần widget cỡ lớn', '7 ngày qua và danh mục chi chỉ hiện ở cỡ lớn.')
+    else message(w, 'Chưa có gì để hiện', 'Chạy script trong app Scriptable, bấm "Chọn thông tin hiển thị".')
     return w
   }
 
-  w.addSpacer(10)
-  const top = w.addStack()
-  top.centerAlignContent()
-  const rs = family === 'large' ? 110 : 92
-  top.addImage(ring(d, rs, family === 'large' ? 12 : 10)).imageSize = new Size(rs, rs)
-  top.addSpacer(14)
-  const col = top.addStack()
-  col.layoutVertically()
-  text(col, 'Đã chi hôm nay', 13, C.gray)
-  const big = text(col, money(d.today.expense), family === 'large' ? 34 : 28, C.ink, 'bold')
-  big.minimumScaleFactor = 0.6
-  text(col, d.today.count ? d.today.count + ' khoản' : 'Chưa có khoản', 13, C.gray)
-  col.addSpacer(4)
-  text(col, monthLine, 12, over ? C.over : C.muted)
-  text(col, 'Ví ' + money(d.wallets.total), 12, C.muted)
+  if (family === 'small') {
+    const [a, b] = tiles
+    w.addSpacer(8)
+    line(w, a.label, 12, C.gray)
+    line(w, a.value, 26, a.color || C.ink, 'bold')
+    if (!b || b.id !== 'budget') line(w, a.sub, 11, a.subColor || C.muted)
+    w.addSpacer()
+    if (!b) return w
+    const row = w.addStack()
+    row.centerAlignContent()
+    if (b.id === 'budget') {
+      row.addImage(ring(d, 44, 6)).imageSize = new Size(44, 44)
+      row.addSpacer(8)
+    }
+    const col = row.addStack()
+    col.layoutVertically()
+    line(col, b.label, 11, C.gray)
+    line(col, b.value, 15, b.color || C.ink, 'semibold')
+    return w
+  }
 
-  if (family === 'medium') return w
+  // The budget is a ring, beside 4 tiles in 2 columns. With no ring: 3 columns
+  const hasRing = tiles.some((t) => t.id === 'budget')
+  const rest = tiles.filter((t) => t.id !== 'budget')
+  let used = 24 + 4
+  w.addSpacer(4)
+  if (hasRing) {
+    const size = 90
+    const top = w.addStack()
+    top.centerAlignContent()
+    top.addImage(ring(d, size, 10)).imageSize = new Size(size, size)
+    top.addSpacer(12)
+    const side = top.addStack()
+    side.layoutVertically()
+    // With few other items there is room for the budget in words too
+    grid(side, rest.length < 4 ? [...rest.slice(0, 1), tiles.find((t) => t.id === 'budget'), ...rest.slice(1)] : rest.slice(0, 4), 2)
+    used += 94
+  } else if (rest.length) {
+    grid(w, rest, 3)
+    used += Math.ceil(rest.length / 3) * (TILE_H + 4)
+  }
+  if (!isLarge) {
+    w.addSpacer()
+    return w
+  }
 
-  w.addSpacer(14)
-  text(w, '7 ngày qua', 13, C.ink, 'semibold')
-  w.addSpacer(6)
-  w.addImage(week(d, 300, 70)).imageSize = new Size(300, 70)
-  w.addSpacer(12)
-  const rows = m.byCategory.slice(0, 4)
-  if (!rows.length) text(w, 'Chưa có khoản chi tháng này', 12, C.muted)
-  for (const x of rows) {
-    const r = w.addStack()
-    r.centerAlignContent()
-    const dot = r.addText('●')
-    dot.font = Font.systemFont(9)
-    dot.textColor = catColor(x.category)
-    r.addSpacer(8)
-    text(r, catName(x.category), 13, C.gray)
-    r.addSpacer()
-    text(r, money(x.total), 13, C.ink, 'semibold')
-    w.addSpacer(5)
+  const more = hasRing ? rest.slice(4) : []
+  if (more.length) {
+    w.addSpacer(8)
+    grid(w, more, 3)
+    used += 8 + TILE_H
+  }
+  if (shows('week')) {
+    const h = more.length ? 48 : 64
+    w.addSpacer(10)
+    text(w, '7 ngày qua', 13, C.ink, 'semibold')
+    w.addSpacer(4)
+    w.addImage(week(d, 288, h)).imageSize = new Size(288, h)
+    used += 30 + h
+  }
+  if (shows('categories')) {
+    // As many rows as fit in the smallest large widget (about 300 pt inside)
+    const rows = m.byCategory.slice(0, Math.max(0, Math.min(8, Math.floor((290 - used) / 21))))
+    w.addSpacer(10)
+    if (!m.byCategory.length) text(w, 'Chưa có khoản chi tháng này', 12, C.muted)
+    for (const x of rows) {
+      const r = w.addStack()
+      r.centerAlignContent()
+      const dot = r.addText('●')
+      dot.font = Font.systemFont(9)
+      dot.textColor = catColor(x.category)
+      r.addSpacer(8)
+      text(r, catName(x.category), 13, C.gray)
+      r.addSpacer()
+      text(r, amt(x.total), 13, C.ink, 'semibold')
+      w.addSpacer(5)
+    }
   }
   w.addSpacer()
   return w
@@ -347,19 +550,22 @@ let key = Keychain.contains(KEY_NAME) ? Keychain.get(KEY_NAME) : null
 // a key changed or removed in the app is not written back by the next widget refresh
 const param = cleanKey(args.widgetParameter)
 if (validKey(param) && !key) key = saveKey(param)
+let family = config.widgetFamily || 'medium'
 if (config.runsInApp) {
-  const picked = await keyMenu()
+  // Opened by the eye on the widget, or run by hand
+  const { set, family: from } = args.queryParameters || {}
+  const byEye = key && (set === 'hide' || set === 'show')
+  if (byEye && ['medium', 'large', 'extraLarge'].includes(from)) family = from
+  const picked = byEye ? ((await setHidden(set === 'hide')) ? key : undefined) : await menu()
   if (picked === undefined) {
     Script.complete()
     return
   }
   key = picked
 }
-const family = config.widgetFamily || 'medium'
 const res = await loadData(key)
 const widget = build(res, await logo(), family)
 if (config.runsInWidget) Script.setWidget(widget)
-else if (family === 'small') await widget.presentSmall()
-else if (family === 'large') await widget.presentLarge()
-else await widget.presentMedium()
+else if (family === 'medium') await widget.presentMedium()
+else await widget.presentLarge()
 Script.complete()
