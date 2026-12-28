@@ -81,3 +81,33 @@ total assets, cash, gold, stocks, funds, the last 7 days and the month by catego
   their choices stay on the phone.
 - Adding a category in the app: also add it to `CATS` in the script, or it shows
   the raw key in gray.
+
+# Home widget (the owner's account only)
+
+A third widget, also for Scriptable: the FinNote homepage in short, drawn as a night scene.
+
+- **What it shows**: net worth with its parts (cash, gold, stocks, funds) and the gain or loss
+  of stocks and funds; this month's spending against the same number of days last month; income,
+  what is left and today's spending; then, as room allows, up to 3 of: large transfers waiting
+  for an answer, the next reminder, the budget, the savings goal, the top category.
+- **The picture is the data**: the bright ridge is this month's running spending, violet while it
+  is below last month and rose when above. The cat sits at today. The hills and the dotted line
+  behind are last month. The bar under the
+  net worth is cut into its parts.
+- **Script**: `public/widgets/finnote-home.js`. The ridge is drawn on the phone; the sky, the
+  coin and the cat are files in `public/widgets/art/`, loaded once and kept on the phone. A
+  changed picture needs a new file name in `ART`, or phones keep the old one. If a picture
+  cannot be loaded the widget goes without it: no number is ever inside a picture, since iOS
+  drops the background on tinted and clear Home Screens.
+- **Who may use it**: `GET /api/widget/home?date=YYYY-MM-DD` takes the same widget key and then
+  checks on the server that the account is the owner's (403 for others). Settings shows the
+  choice "Homepage / Basic" only to that account (`home` in `GET /api/widget/key`). Besides
+  totals it returns the name of 1 savings goal and the title of the next reminder.
+- **Cost**: 11 KV reads per refresh (12 with a gold wallet) and the prices of at most 12 symbols, each within 4 s; then
+  the last known gold value and the buy prices count. It writes nothing to the user's data.
+- **Key**: shared with the other script (Scriptable's Keychain). A key inside the pasted
+  script is saved there once the server has accepted it; one typed in is saved at once.
+- **Budget**: the app keeps the budget on the device. The Budget page sends a copy with its month
+  to the server, and a widget shows it in that month only.
+- Hidden amounts, the offline copy and the kept pictures are this script's own files
+  (`finnote-home-*`), so the 2 scripts can run side by side.

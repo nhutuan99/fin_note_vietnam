@@ -709,7 +709,13 @@ export default {
       step4: 'Add a Scriptable widget to the Home Screen, touch and hold → Edit Widget → pick the script.',
       step5:
         'Run the script again in Scriptable to choose what it shows (total assets, gold, stocks…) or hide the amounts. The widget follows when iOS refreshes it, which can take a few minutes.',
-      showScript: 'Show script'
+      showScript: 'Show script',
+      kind: { home: 'Homepage', basic: 'Basic' },
+      homeDesc:
+        'Only your account can use this one. Besides totals it shows the name of a savings goal and your next reminder. If a FinNote widget already works on your iPhone, just tap "Copy script without key": a new key would stop the old widget.',
+      homeStep3: 'Open Scriptable, tap + to make a new script, paste and tap Done.',
+      homeStep5:
+        'Run the script again in Scriptable to preview each size or hide the amounts. The widget follows when iOS refreshes it, which can take a few minutes.'
     },
     // App Installation (PWA)
     appDownload: 'App Installation',

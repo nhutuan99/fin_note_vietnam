@@ -3,7 +3,7 @@ import { computed, ref, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useUiStore } from '@/stores/ui'
 import { httpClient } from '@/shared/api/httpClient'
-import { WIDGET_SCRIPT_PATH, SCRIPTABLE_APP_URL } from '@/constants/api'
+import { WIDGET_SCRIPT_PATH, WIDGET_HOME_SCRIPT_PATH, SCRIPTABLE_APP_URL } from '@/constants/api'
 import { Smartphone, Copy, KeyRound, Trash2, ExternalLink } from 'lucide-vue-next'
 
 interface KeyStatus {
@@ -17,6 +17,9 @@ const ui = useUiStore()
 
 const status = ref<KeyStatus>({ hasKey: false })
 const loading = ref(false)
+// Which script the copy buttons copy. Only the app's owner has the choice: the API refuses others
+const canUseHome = ref(false)
+const kind = ref<'home' | 'basic'>('basic')
 // The new key is shown once and lives only in this component's memory
 const newKey = ref('')
 const script = ref('')
@@ -30,17 +33,32 @@ const scriptWithKey = computed(() =>
 )
 
 function loadScript() {
-  return fetch(WIDGET_SCRIPT_PATH)
+  const wanted = kind.value
+  return fetch(wanted === 'home' ? WIDGET_HOME_SCRIPT_PATH : WIDGET_SCRIPT_PATH)
     .then((r) => (r.ok ? r.text() : ''))
-    .then((text) => (script.value = text))
+    .then((text) => {
+      if (wanted === kind.value) script.value = text
+    })
     .catch(() => {})
+}
+
+function choose(next: 'home' | 'basic') {
+  if (next === kind.value) return
+  kind.value = next
+  script.value = ''
+  loadScript()
 }
 
 onMounted(async () => {
   // The script is fetched now: on iOS a copy after an await in the click no longer counts as the tap
   loadScript()
   try {
-    status.value = await httpClient.get<KeyStatus>('/api/widget/key')
+    const { home, ...current } = await httpClient.get<KeyStatus & { home?: boolean }>('/api/widget/key')
+    status.value = current
+    if (home) {
+      canUseHome.value = true
+      choose('home')
+    }
   } catch {
     ui.showToast('error', t('settings.widget.loadError'))
   }
@@ -118,6 +136,35 @@ async function revokeKey() {
     </div>
     <div class="card-premium space-y-4 p-5">
       <p class="text-text-secondary text-sm">{{ t('settings.widget.desc') }}</p>
+
+      <!-- Which widget: the owner's account only -->
+      <div
+        v-if="canUseHome"
+        class="space-y-2"
+      >
+        <div class="bg-bg-elevated flex gap-1 rounded-lg p-0.5">
+          <button
+            v-for="k in ['home', 'basic'] as const"
+            :key="k"
+            class="flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
+            :class="
+              kind === k
+                ? 'bg-bg-surface text-accent shadow-sm'
+                : 'text-text-tertiary hover:text-text-secondary'
+            "
+            :aria-pressed="kind === k"
+            @click="choose(k)"
+          >
+            {{ t(`settings.widget.kind.${k}`) }}
+          </button>
+        </div>
+        <p
+          v-if="kind === 'home'"
+          class="text-text-tertiary text-xs"
+        >
+          {{ t('settings.widget.homeDesc') }}
+        </p>
+      </div>
 
       <!-- Key status and actions -->
       <div class="flex flex-wrap items-center gap-3">
@@ -202,9 +249,9 @@ async function revokeKey() {
             </a>
           </li>
           <li>{{ t('settings.widget.step2') }}</li>
-          <li>{{ t('settings.widget.step3') }}</li>
+          <li>{{ t(kind === 'home' ? 'settings.widget.homeStep3' : 'settings.widget.step3') }}</li>
           <li>{{ t('settings.widget.step4') }}</li>
-          <li>{{ t('settings.widget.step5') }}</li>
+          <li>{{ t(kind === 'home' ? 'settings.widget.homeStep5' : 'settings.widget.step5') }}</li>
         </ol>
         <div class="mt-3 flex flex-wrap gap-2">
           <button

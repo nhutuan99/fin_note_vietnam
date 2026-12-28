@@ -183,6 +183,8 @@ export interface QuickAddPrefs {
 export interface BudgetData {
   amount: number
   dismissed: boolean
+  /** The month it is for (YYYY-MM). Records from before Dec 2026 have none */
+  month?: string
   updatedAt: string
 }
 
@@ -223,6 +225,30 @@ export interface WidgetSummary {
     stocks: WidgetHoldings | null
     funds: WidgetHoldings | null
   }
+}
+
+/** What GET /api/widget/home returns: the homepage in short, for the owner's own widget */
+export interface WidgetHome {
+  date: string
+  /** Null if the stocks and funds could not be read */
+  assets: WidgetSummary['assets'] | null
+  wallets: { total: number; count: number }
+  today: { expense: number; count: number }
+  month: {
+    income: number
+    expense: number
+    budget: number | null
+    /** Spending of each day, from the 1st to `date` */
+    days: number[]
+    /** Spending of each day of the whole last month */
+    prevDays: number[]
+    top: { category: string; total: number } | null
+  }
+  /** The savings goal the homepage shows */
+  goal: { name: string; icon: string; current: number; target: number } | null
+  reminder: { title: string; eventDate: string } | null
+  /** Large transfers waiting for an answer */
+  pending: number
 }
 
 export interface SavingsGoalData {

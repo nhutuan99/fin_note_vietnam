@@ -724,7 +724,13 @@ export default {
         'Thêm widget Scriptable lên màn hình chính, chạm giữ → Sửa widget → chọn script FinNote.',
       step5:
         'Chạy lại script trong Scriptable để chọn thông tin hiển thị (tổng tài sản, vàng, chứng khoán…) hoặc ẩn số tiền. Widget đổi theo khi iOS làm mới, có thể sau vài phút.',
-      showScript: 'Hiện script'
+      showScript: 'Hiện script',
+      kind: { home: 'Trang chủ', basic: 'Cơ bản' },
+      homeDesc:
+        'Chỉ tài khoản của bạn dùng được mẫu này. Ngoài số tổng hợp, widget còn hiện tên mục tiêu tiết kiệm và lời nhắc sắp tới. Nếu iPhone đang có widget FinNote chạy được, chỉ cần bấm "Sao chép script không kèm khoá": tạo khoá mới sẽ làm widget cũ ngừng chạy.',
+      homeStep3: 'Mở Scriptable, bấm + để tạo một script mới, dán vào rồi bấm Done.',
+      homeStep5:
+        'Chạy lại script trong Scriptable để xem thử từng cỡ hoặc ẩn số tiền. Widget đổi theo khi iOS làm mới, có thể sau vài phút.'
     },
     // App Installation (PWA)
     appDownload: 'Cài đặt Ứng dụng',

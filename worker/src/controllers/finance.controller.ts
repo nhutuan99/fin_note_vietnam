@@ -566,6 +566,7 @@ export async function handleUpdateBudget(userId: string, request: Request, env: 
     dismissed: !!body.dismissed,
     updatedAt: new Date().toISOString()
   }
+  if (typeof body.month === 'string' && /^\d{4}-\d{2}$/.test(body.month)) budget.month = body.month
   await putJSON(env.SMART_NOTE_KV, `users/${userId}/finance/budget`, budget)
   return jsonResponse({ success: true, data: budget })
 }

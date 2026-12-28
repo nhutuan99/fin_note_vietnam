@@ -152,6 +152,7 @@ import {
   handleGetWidgetKey,
   handleCreateWidgetKey,
   handleDeleteWidgetKey,
+  handleWidgetHome,
   handleWidgetSummary
 } from './controllers/widget.controller'
 import { handleGetSmsKey, handleReplaceSmsKey } from './controllers/sms-key.controller'
@@ -283,6 +284,9 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       // Home Screen widget: authorized by the read-only widget key, not by the login JWT
       if (path === '/api/widget/summary' && request.method === 'GET') {
         return handleWidgetSummary(request, env)
+      }
+      if (path === '/api/widget/home' && request.method === 'GET') {
+        return handleWidgetHome(request, env)
       }
 
       // Protected routes - verify JWT

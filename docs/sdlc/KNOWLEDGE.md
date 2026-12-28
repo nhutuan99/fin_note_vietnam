@@ -55,7 +55,7 @@ flowchart LR
 | Routine / occurrence | recurring entry and one dated instance (pending, confirmed, skipped, auto, missed) | `worker/src/types/index.ts:346`, `:374` |
 | Savings goal | target with deposits, withdrawals and auto-save | `worker/src/types/index.ts:222` |
 | Quick-add prefs | last tab, wallet and category of the quick-add popup, and the weekly review schedule | `worker/src/types/index.ts:165` |
-| Widget key | read-only key for `GET /api/widget/summary`; one per user, only its SHA-256 is stored | `worker/src/controllers/widget.controller.ts` |
+| Widget key | read-only key for `GET /api/widget/summary`, and for `GET /api/widget/home` (the app owner's account only); one per user, only its SHA-256 is stored | `worker/src/controllers/widget.controller.ts` |
 | Chỉ | gold unit used for holdings and prices | `gold-price.service.ts:110` |
 
 ## Data and APIs
@@ -76,7 +76,7 @@ flowchart LR
 
 **Only in the browser (localStorage), not synced between devices**
 - Debts: `finnote_debts` (`src/stores/debt.ts:5`).
-- Budget: `finnote_budget` (`src/views/BudgetView.vue:18`, read by `MonthSummaryCard.vue:53`). The worker has `GET/PUT /api/finance/budget`, but no front-end code calls it, so the iPhone widget reads a budget the app never writes.
+- Budget: `finnote_budget` (`src/views/BudgetView.vue:18`, read by `MonthSummaryCard.vue:53`). The Budget page also sends the total to `PUT /api/finance/budget` with its month, only for the iPhone widgets; the app itself never reads that copy back, and a budget set in onboarding is sent when the Budget page is next opened.
 - Theme, hidden balances, locale and other view preferences (`src/stores/ui.ts`).
 
 **API**: no spec file; the route list is `worker/src/index.ts:168-615`. Envelope `{ success, data, error }`.
@@ -90,7 +90,7 @@ flowchart LR
 - Screens: `/` dashboard, `/transactions`, `/transactions/add`, `/wallets`, `/planning` (hub for `/routines`, `/budget`, `/savings`, `/subscriptions`, `/debts`, `/reminders`, `/stocks`), `/notes`, `/notes/:id`, `/settings`, `/auto-sync`; public: `/landing`, `/login`, `/notes/shared/:id`, `/otp-hub`.
 - `/subscriptions` stores nothing: it guesses subscriptions from repeated expenses (`src/views/SubscriptionsView.vue:22`).
 - Editor: `src/components/editor/RichEditor.vue`; read its rules in CLAUDE.md before touching it.
-- iPhone widget: `public/widgets/finnote-scriptable.js` (runs in the Scriptable app), settings in `src/modules/settings/components/SettingsWidget.vue`, notes in `docs/widgets/chi-tieu/README.md`.
+- iPhone widgets: `public/widgets/finnote-scriptable.js` and, for the owner's account, `public/widgets/finnote-home.js` with `public/widgets/art/` (both run in the Scriptable app), settings in `src/modules/settings/components/SettingsWidget.vue`, notes in `docs/widgets/chi-tieu/README.md`.
 
 ## Conventions
 - Conventional Commits with a scope; work lands on `main`.

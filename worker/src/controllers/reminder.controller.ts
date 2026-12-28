@@ -73,6 +73,20 @@ function advanceRecurring(r: ReminderData, step: number, now: number): void {
   r.updatedAt = new Date(now).toISOString()
 }
 
+/** Active reminders still to come, soonest first; recurring ones at their next time. Changes nothing stored */
+export function upcomingReminders(list: ReminderData[], now: number): { title: string; at: number }[] {
+  return list
+    .filter((r) => r.status === 'active')
+    .map((r) => {
+      const step = repeatStepMs(r.repeatInterval)
+      const at = new Date(r.eventDate).getTime()
+      return { title: r.title, at: step && at < now ? at + (Math.floor((now - at) / step) + 1) * step : at }
+    })
+    // Also drops a date that cannot be read (NaN)
+    .filter((r) => r.at >= now)
+    .sort((a, b) => a.at - b.at)
+}
+
 export async function handleListReminders(userId: string, env: Env): Promise<Response> {
   const reminders = (await getJSON<ReminderData[]>(
     env.SMART_NOTE_KV, `users/${userId}/reminders`

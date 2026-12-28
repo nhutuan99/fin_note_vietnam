@@ -4,7 +4,7 @@ import { generateId } from '../utils/crypto'
 import { getJSON, putJSON } from '../services/kv.service'
 import { buildPushPayload } from '@block65/webcrypto-web-push'
 
-const ADMIN_EMAIL = 'tintphcm@gmail.com'
+export const ADMIN_EMAIL = 'tintphcm@gmail.com'
 
 // KV keys
 const KV_OTP_CODES = 'otp_hub/codes'

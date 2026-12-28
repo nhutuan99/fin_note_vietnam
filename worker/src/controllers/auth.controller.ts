@@ -153,6 +153,7 @@ export async function handleDeleteAccount(userId: string, request: Request, env:
   await env.SMART_NOTE_KV.delete(`users/${userId}/notes/_index`)
   await env.SMART_NOTE_KV.delete(`users/${userId}/finance/wallets`)
   await env.SMART_NOTE_KV.delete(`users/${userId}/finance/transactions`)
+  await env.SMART_NOTE_KV.delete(`users/${userId}/finance/budget`)
   await env.SMART_NOTE_KV.delete(`users/${userId}/pin`)
   await env.SMART_NOTE_KV.delete(`users/${userId}/otp`)
   await deleteWidgetKey(userId, env)

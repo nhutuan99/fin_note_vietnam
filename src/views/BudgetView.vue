@@ -8,18 +8,44 @@ import { formatMoneyShort } from '@/composables/useCurrency'
 import { Target, AlertTriangle, Bot, Sparkles, TrendingDown } from 'lucide-vue-next'
 import type { BudgetGoal, CategoryBudget } from '@/types'
 import CurrencyInput from '@/components/ui/CurrencyInput.vue'
+import { useAuthStore } from '@/stores/auth'
+import { httpClient } from '@/shared/api/httpClient'
 
 const { t } = useI18n()
 const finance = useFinanceStore()
+const auth = useAuthStore()
 const { streamText: aiText, loading: aiLoading, askFinance } = useAi()
 
-onMounted(() => finance.fetchAll())
+onMounted(() => {
+  finance.fetchAll()
+  syncBudget()
+})
 
 const STORAGE_KEY = 'finnote_budget'
-const currentMonth = new Date().toISOString().substring(0, 7)
+// The local month, as on the homepage (toISOString would use UTC)
+const today = new Date()
+const currentMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`
 
 function loadBudget(): BudgetGoal | null { try { const d = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); return d?.month === currentMonth ? d : null } catch { return null } }
-function saveBudget(b: BudgetGoal) { localStorage.setItem(STORAGE_KEY, JSON.stringify(b)) }
+function saveBudget(b: BudgetGoal) { localStorage.setItem(STORAGE_KEY, JSON.stringify(b)); sendBudget(b.totalLimit) }
+
+// The budget lives on this device. The iPhone widget reads the server's copy, so it is sent there too
+function sendBudget(amount: number) {
+  if (auth.isGuest) return
+  httpClient.put('/api/finance/budget', { amount, month: currentMonth }, { silent: true }).catch(() => {})
+}
+
+/** Sends a budget that never reached the server. One set or reset later on another device wins */
+async function syncBudget() {
+  const mine = budget.value
+  if (auth.isGuest || !mine) return
+  try {
+    const server = await httpClient.get<{ updatedAt: string }>('/api/finance/budget', { silent: true })
+    if (budget.value === mine && server.updatedAt < mine.createdAt) sendBudget(mine.totalLimit)
+  } catch {
+    /* only the widget goes without it */
+  }
+}
 
 const budget = ref<BudgetGoal | null>(loadBudget())
 const showSetup = ref(!budget.value)
@@ -73,7 +99,7 @@ async function setupBudget() {
   await askFinance(prompt)
 }
 
-function resetBudget() { budget.value = null; showSetup.value = true; localStorage.removeItem(STORAGE_KEY); aiPlanGenerated.value = false }
+function resetBudget() { budget.value = null; showSetup.value = true; localStorage.removeItem(STORAGE_KEY); aiPlanGenerated.value = false; sendBudget(0) }
 </script>
 
 <template>
