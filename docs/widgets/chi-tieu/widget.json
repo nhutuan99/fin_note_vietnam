@@ -1,16 +1,16 @@
 {
- "skill": "0c962cd2.7d35acbf",
+ "skill": "f578aba9.7dd9cbc0",
  "harness": "1.1",
  "name": "FinNote · Tài chính",
  "prompt": "Widget riêng cho bản thân ở iPhone, theo các tính năng của app FinNote: theo dõi chi tiêu hôm nay (chọn danh mục Ăn uống, Di chuyển, Shopping, Khác rồi bấm nút số tiền để ghi một khoản, hoặc Nhập để cộng dần +1k, +10k, +100k thành số tiền tuỳ chọn rồi Ghi), tổng theo danh mục, số khoản, chi tiêu 7 ngày qua, ngân sách tháng 5 triệu, giá vàng SJC và giá cổ phiếu (chỉ xem giá) từ server FinNote. Số liệu của bản thân là phần chính; UI ấn tượng, sang, hợp concept app FinNote, màu tím đậm, có logo và tên FinNote.",
  "look": {
   "level": 3,
-  "style": "Budget ring",
-  "idea": "What I spent today, against my month budget",
-  "hero": "the total of today beside the budget ring, its arcs in the category colors and the share in its middle; price tiles with trend lines",
-  "archetype": "ring",
-  "palette": "violet-black ground #0B0A12, wells #18161F, white ink; deep royal violet keys #7C3AED to #4B32D4; FinNote brand gradient #F0709A to #7C6FF7 on today; the real FinNote logo image; category colors; up #34D399, down #FB7185",
-  "type": "default, hero 34, 28 in medium"
+  "style": "Night ridge",
+  "idea": "What I spent today, and the month so far",
+  "hero": "the total of today on the FinNote night sky; the month's spending climbs as a neon ridge with the cat on today, a bar cut by category under it",
+  "archetype": "picture",
+  "palette": "night ground #07050F and hill #120A2E, wells #21183F, white ink; ridge #4FD8F7 #8F83FF #F57FD0, over pace #FFB38A #FF6F91 #FF5FA8; violet keys #7C3AED to #4B32D4; up #4ADEAB, down #FF8597",
+  "type": "rounded, hero 48, 28 in medium, 34 in small"
  },
  "hosts": [
   "smart-note-api.smart-note.workers.dev",

@@ -6,8 +6,9 @@ the Home Screen:
 - **Today's spending**: pick one of the 14 FinNote expense categories (keys, names
   and colors copied from `EXPENSE_CATEGORIES` in `src/constants/finance.ts`), tap an amount or build a
   custom one; today's total, compared with the 7-day average, and the last 7 days.
-- **Month budget** (constant `BUDGET`, 5,000,000đ): a ring of what was spent this
-  month, cut into the category colors, with the share in its middle.
+- **Month budget** (constant `BUDGET`, 5,000,000đ): on a night sky, a ridge climbs with what
+  was spent this month, day by day, and the cat sits on today. The dashed line is an even
+  pace to the budget; the ridge turns warm above it. A bar shows the month by category.
 - **Brand**: the real FinNote logo, loaded from
   `https://finnote-f4n.pages.dev/images/logo-512.png`, and the name "FinNote".
   A tap on the logo and name (with the total, in small and medium) opens
@@ -27,7 +28,8 @@ Notes:
 - Adding, renaming or recoloring an expense category in the app does not reach the
   widget: update `CATS` in `widget.js` too.
 - Renaming or changing those public worker routes breaks the market part of the widget.
-  Moving or renaming `public/images/logo-512.png` breaks the logo.
+  Moving or renaming `public/images/logo-512.png` breaks the logo, and
+  `public/widgets/art/*` the sky, the coin and the cat (the Scriptable widget uses them too).
 - Needs iOS 26.4+ and the newest Claude app.
 
 ## Changing it
