@@ -11,7 +11,7 @@ the Home Screen:
   pace to the budget; the ridge turns warm above it. A bar shows the month by category.
 - **Brand**: the real FinNote logo, loaded from
   `https://finnote-f4n.pages.dev/images/logo-512.png`, and the name "FinNote".
-  A tap on the logo and name (with the total, in small and medium) opens
+  A tap on the logo and name opens
   `https://finnote-f4n.pages.dev/login` in Safari; signed-in users go on to the dashboard.
 - **Market**: SJC gold (per chỉ) and stock prices (constant `STOCKS`: FPT, VCB)
   from the worker's public routes `/api/gold/prices` and

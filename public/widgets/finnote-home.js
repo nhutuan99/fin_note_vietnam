@@ -62,7 +62,6 @@ const PREFS = file('finnote-home-prefs.json')
 const ART = {
   logo: ['finnote-logo.png', 'images/logo-512.png'],
   sky: ['finnote-home-sky-1.jpg', 'widgets/art/sky.jpg'],
-  moon: ['finnote-home-moon-1.png', 'widgets/art/moon.png'],
   cat: ['finnote-home-mit-1.png', 'widgets/art/mit.png']
 }
 
@@ -260,10 +259,6 @@ function picture(d, art, family, bottom, words) {
     // A low widget shows the middle of the sky, a tall one all of it down to the horizon
     ctx.drawImageInRect(art.sky, new Rect(0, (bottom * 1.06 - sh) * (family === 'large' ? 1 : 0.62), w, sh))
   }
-  if (art.moon) {
-    const [x, y, r] = family === 'large' ? [w - 50, 73, 40] : family === 'medium' ? [w * 0.46, 32, 24] : [w - 30, 32, 25]
-    ctx.drawImageInRect(art.moon, new Rect(x - r, y - r, 2 * r, 2 * r))
-  }
 
   const { days, prevDays } = d.month
   const catHeight = family === 'large' ? 48 : 36
@@ -454,11 +449,12 @@ function news(d) {
 }
 
 // ── Layout ──
+// San Francisco, the font of iOS itself
 const FONTS = {
-  regular: (s) => Font.regularRoundedSystemFont(s),
-  medium: (s) => Font.mediumRoundedSystemFont(s),
-  semibold: (s) => Font.semiboldRoundedSystemFont(s),
-  bold: (s) => Font.boldRoundedSystemFont(s)
+  regular: (s) => Font.regularSystemFont(s),
+  medium: (s) => Font.mediumSystemFont(s),
+  semibold: (s) => Font.semiboldSystemFont(s),
+  bold: (s) => Font.boldSystemFont(s)
 }
 function text(stack, s, size, color = C.ink, weight = 'regular') {
   const t = stack.addText(s)
