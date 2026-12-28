@@ -262,7 +262,7 @@ export async function handleTradingSignalWebhook(request: Request, env: Env): Pr
   const url = new URL(request.url)
   const secret = request.headers.get('X-Webhook-Secret') || url.searchParams.get('secret')
 
-  if (env.TELEGRAM_WEBHOOK_SECRET && secret !== env.TELEGRAM_WEBHOOK_SECRET) {
+  if (!env.TELEGRAM_WEBHOOK_SECRET || secret !== env.TELEGRAM_WEBHOOK_SECRET) {
     return errorResponse('Unauthorized webhook', 401)
   }
 

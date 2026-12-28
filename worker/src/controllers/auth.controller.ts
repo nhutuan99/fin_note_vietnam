@@ -5,6 +5,7 @@ import { createJWT, createRefreshToken, verifyJWT } from '../utils/jwt'
 import { getJSON, putJSON } from '../services/kv.service'
 import { GOOGLE_OAUTH_AUTH_URL, GOOGLE_OAUTH_TOKEN_URL, GOOGLE_OAUTH_USERINFO_URL } from '../constants/api'
 import { deleteWidgetKey } from './widget.controller'
+import { deleteSmsKey } from './sms-key.controller'
 
 const DEFAULT_WALLETS: Omit<WalletData, 'id'>[] = [
   { name: 'Ngân hàng', balance: 0, currency: 'VND', icon: '🏦', color: '#3b82f6', order: 0 },
@@ -155,6 +156,7 @@ export async function handleDeleteAccount(userId: string, request: Request, env:
   await env.SMART_NOTE_KV.delete(`users/${userId}/pin`)
   await env.SMART_NOTE_KV.delete(`users/${userId}/otp`)
   await deleteWidgetKey(userId, env)
+  await deleteSmsKey(userId, env)
 
   return jsonResponse({ success: true, message: 'Account deleted successfully' })
 }

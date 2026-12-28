@@ -1,6 +1,6 @@
 import { Env } from './types'
 import { corsHeaders, errorResponse } from './utils/response'
-import { verifyJWT } from './utils/jwt'
+import { verifyAccessToken } from './utils/jwt'
 
 import {
   handleRegister,
@@ -154,6 +154,7 @@ import {
   handleDeleteWidgetKey,
   handleWidgetSummary
 } from './controllers/widget.controller'
+import { handleGetSmsKey, handleReplaceSmsKey } from './controllers/sms-key.controller'
 import { runRoutineSlot } from './services/routine.service'
 import { runAutoSaveCron } from './services/auto-save.service'
 import { runWeeklyReviewSlot } from './services/weekly-review.service'
@@ -291,7 +292,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       }
 
       const token = authHeader.substring(7)
-      const payload = await verifyJWT(token, env.JWT_SECRET)
+      const payload = await verifyAccessToken(token, env.JWT_SECRET)
       if (!payload) return errorResponse('Invalid token', 401)
 
       const userId = payload.userId
@@ -353,6 +354,14 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       const shareNoteMatch = path.match(/^\/api\/notes\/(.+)\/share$/)
       if (shareNoteMatch && request.method === 'POST') {
         return handleUpdateNoteShare(userId, shareNoteMatch[1], request, env)
+      }
+
+      // Key of the bank-SMS auto-sync link
+      if (path === '/api/webhook/sms/key' && request.method === 'GET') {
+        return handleGetSmsKey(userId, env)
+      }
+      if (path === '/api/webhook/sms/key' && request.method === 'POST') {
+        return handleReplaceSmsKey(userId, env)
       }
 
       // Live Webhook Logs

@@ -5,39 +5,63 @@ import { useUiStore } from '@/stores/ui'
 import { Copy, ShieldCheck, Smartphone, CheckCircle } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { useFinanceStore } from '@/stores/finance'
+import { httpClient } from '@/shared/api/httpClient'
 
 const auth = useAuthStore()
 const ui = useUiStore()
 const { t } = useI18n()
 const financeStore = useFinanceStore()
 
-const isUrlRevealed = ref(false)
+// Loaded after the PIN check. Without it there is no link to show or copy
+const smsKey = ref('')
+const loading = ref(false)
+const justReplaced = ref(false)
 
 const webhookUrl = computed(() => {
+  if (!smsKey.value) return ''
   const baseUrl = import.meta.env.VITE_API_BASE_URL || window.location.origin
-  const userId = auth.user?.id || 'YOUR_USER_ID'
-  return `${baseUrl}/api/webhook/sms?userId=${userId}`
+  return `${baseUrl}/api/webhook/sms?userId=${auth.user?.id}&key=${smsKey.value}`
 })
 
 async function revealUrl() {
-  const success = await ui.requestPinValidation()
-  if (success) {
-    isUrlRevealed.value = true
+  if (!(await ui.requestPinValidation())) return
+  loading.value = true
+  try {
+    smsKey.value = (await httpClient.get<{ key: string }>('/api/webhook/sms/key')).key
+  } catch {
+    ui.showToast('error', t('autoSync.loadFailed'))
+  } finally {
+    loading.value = false
   }
 }
 
-async function copyWebhookUrl() {
-  if (!isUrlRevealed.value) {
-    const success = await ui.requestPinValidation()
-    if (!success) return
-    isUrlRevealed.value = true
-  }
-  
-  navigator.clipboard.writeText(webhookUrl.value).then(() => {
-    ui.showToast('success', t('autoSync.copySuccess'))
-  }).catch(() => {
-    ui.showToast('error', t('autoSync.copyFailed'))
+// No await before writeText: on iOS the copy must happen directly in the tap
+function copyWebhookUrl() {
+  const failed = () => ui.showToast('error', t('autoSync.copyFailed'))
+  if (!navigator.clipboard) return failed()
+  navigator.clipboard
+    .writeText(webhookUrl.value)
+    .then(() => ui.showToast('success', t('autoSync.copySuccess')), failed)
+}
+
+async function replaceUrl() {
+  const ok = await ui.requestConfirm({
+    title: t('autoSync.replaceTitle'),
+    message: t('autoSync.replaceMessage'),
+    confirmText: t('autoSync.replace'),
+    danger: true
   })
+  if (!ok) return
+  loading.value = true
+  try {
+    // Use this answer: for about a minute a new GET may still return the old key
+    smsKey.value = (await httpClient.post<{ key: string }>('/api/webhook/sms/key', {})).key
+    justReplaced.value = true
+  } catch {
+    ui.showToast('error', t('autoSync.replaceFailed'))
+  } finally {
+    loading.value = false
+  }
 }
 
 onMounted(() => {
@@ -89,30 +113,52 @@ onMounted(() => {
       <h3 class="mb-3 text-sm font-semibold uppercase tracking-wider text-text-tertiary">{{ t('autoSync.step1Title') }}</h3>
       <div class="card-premium p-6">
         <p class="mb-4 text-sm text-text-secondary">{{ t('autoSync.step1Desc') }}</p>
-        <div class="bg-bg-elevated border-border-default flex flex-col gap-3 rounded-xl border p-3 sm:flex-row sm:items-center">
-          <code 
-            class="text-accent flex-1 break-all text-[0.8125rem] leading-relaxed transition-all duration-300"
-            :class="!isUrlRevealed ? 'blur-[5px] select-none opacity-70' : ''"
+        <p
+          v-if="auth.isGuest"
+          class="text-text-primary text-sm font-medium"
+        >
+          {{ t('autoSync.guest') }}
+        </p>
+        <template v-else>
+          <div
+            class="bg-bg-elevated border-border-default flex flex-col gap-3 rounded-xl border p-3 sm:flex-row sm:items-center"
           >
-            {{ webhookUrl }}
-          </code>
-          <div class="flex gap-2">
+            <code class="text-accent min-w-0 flex-1 text-[0.8125rem] leading-relaxed break-all">
+              {{ webhookUrl || t('autoSync.hiddenUrl') }}
+            </code>
             <button
-              v-if="!isUrlRevealed"
-              class="bg-bg-surface text-text-secondary hover:bg-bg-hover hover:text-text-primary shrink-0 rounded-lg px-4 py-2 text-sm font-semibold transition-colors flex items-center justify-center gap-2"
+              v-if="!smsKey"
+              class="btn-primary shrink-0 justify-center disabled:opacity-50"
+              :disabled="loading"
               @click="revealUrl"
             >
               {{ t('autoSync.revealUrl') }}
             </button>
-            <button
-              class="btn-primary shrink-0 justify-center"
-              @click="copyWebhookUrl"
+            <div
+              v-else
+              class="flex shrink-0 gap-2"
             >
-              <Copy :size="16" />
-              {{ t('common.copyLink') }}
-            </button>
+              <button
+                class="btn-secondary flex-1 justify-center whitespace-nowrap disabled:opacity-50"
+                :disabled="loading"
+                @click="replaceUrl"
+              >
+                {{ t('autoSync.replace') }}
+              </button>
+              <button
+                class="btn-primary flex-1 justify-center whitespace-nowrap disabled:opacity-50"
+                :disabled="loading"
+                @click="copyWebhookUrl"
+              >
+                <Copy :size="16" />
+                {{ t('common.copyLink') }}
+              </button>
+            </div>
           </div>
-        </div>
+          <p class="text-text-secondary mt-3 text-sm">
+            {{ justReplaced ? t('autoSync.replacedHint') : t('autoSync.oldLinkHint') }}
+          </p>
+        </template>
       </div>
     </div>
 

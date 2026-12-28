@@ -4,6 +4,7 @@ import { generateId } from '../utils/crypto'
 import { getJSON, putJSON } from '../services/kv.service'
 import { sendPushToUser } from './push.controller'
 import { parseNotification, checkAndCreatePendingTransfer } from './webhook.controller'
+import { authorizeSmsWebhook } from './sms-key.controller'
 
 // ====== Notification Handlers ======
 
@@ -238,32 +239,35 @@ function parseSmsTransaction(text: string, senderHint = ''): SmsParsedResult | n
 /** Debug record of one webhook request, shown on the Auto-sync screen */
 type WebhookLog = Record<string, unknown>
 
+/** The server-wide webhook secret must not end up in a history that the user can read */
+export function withoutSecretHeader(entry: WebhookLog): WebhookLog {
+  const headers = entry.headers as Record<string, string> | undefined
+  if (!headers || !('x-webhook-secret' in headers)) return entry
+  const { 'x-webhook-secret': _secret, ...rest } = headers
+  return { ...entry, headers: rest }
+}
+
 /** Append to the last-20 request history (the latest request is its first entry) */
 async function saveWebhookLog(userId: string, entry: WebhookLog, env: Env): Promise<void> {
   const key = `users/${userId}/finance/request_history`
   const history = (await getJSON<WebhookLog[]>(env.SMART_NOTE_KV, key)) || []
   history.unshift(entry)
   if (history.length > 20) history.splice(20)
-  await putJSON(env.SMART_NOTE_KV, key, history)
+  await putJSON(env.SMART_NOTE_KV, key, history.map(withoutSecretHeader))
 }
 
 export async function handleSmsWebhook(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url)
   const userId = url.searchParams.get('userId')
-  
-  // Validate webhook secret — prevent unauthorized transaction injection
-  // Accepts from Header or Query Param
-  const secret = request.headers.get('X-Webhook-Secret') || url.searchParams.get('secret')
-  
-  // If a secret is defined in env, require it (unless we want to trust userId inherently)
-  if (env.TELEGRAM_WEBHOOK_SECRET && secret !== env.TELEGRAM_WEBHOOK_SECRET) {
-    // To make it easy for iOS Shortcuts, we'll allow it if they at least have a valid userId
-    // But it's safer to require the secret. If they fail, give a helpful message.
-    // For now, let's just accept it if userId is present because userId acts as a token.
-    if (!userId) {
-      return errorResponse('Unauthorized webhook. Vui lòng thêm &secret=... vào URL', 401)
-    }
+  if (!userId) return errorResponse('Missing userId query param')
+
+  // Nothing is written before both checks: a refused request must not cost a KV write
+  const access = await authorizeSmsWebhook(userId, request, env)
+  if (!access) {
+    return errorResponse('Link đồng bộ không hợp lệ hoặc đã bị thay. Hãy lấy link mới trong FinNote.', 401)
   }
+  const user = await getJSON<UserData>(env.SMART_NOTE_KV, `users/${userId}/profile`)
+  if (!user) return errorResponse('User not found', 404)
 
   const contentType = request.headers.get('content-type') || ''
 
@@ -278,8 +282,6 @@ export async function handleSmsWebhook(request: Request, env: Env): Promise<Resp
     return errorResponse('Failed to read request body')
   }
 
-  if (!userId) return errorResponse('Missing userId query param')
-
   // ── Debug log for troubleshooting ──
   // Built up in memory while processing and written once when the request ends
   // (finally → also persisted on errors): one KV write per webhook instead of four.
@@ -291,7 +293,7 @@ export async function handleSmsWebhook(request: Request, env: Env): Promise<Resp
     status: 'received' // overwritten to 'success' or 'pending' below
   }
   try {
-    return await processSmsWebhook(userId, contentType, rawBody, logEntry, env)
+    return await processSmsWebhook(userId, contentType, rawBody, logEntry, env, access === 'legacy')
   } finally {
     await saveWebhookLog(userId, logEntry, env).catch(() => {})
   }
@@ -302,7 +304,8 @@ async function processSmsWebhook(
   contentType: string,
   rawBody: string,
   log: WebhookLog,
-  env: Env
+  env: Env,
+  legacyLink: boolean
 ): Promise<Response> {
   // ── Extract SMS text from rawBody based on content-type ──
   let items: { text: string; senderHint: string }[] = []
@@ -371,9 +374,6 @@ async function processSmsWebhook(
     })
   }
 
-  const user = await getJSON<UserData>(env.SMART_NOTE_KV, `users/${userId}/profile`)
-  if (!user) return errorResponse('User not found', 404)
-
   const results: any[] = []
   let hasSuccess = false
   let lastResponse: Response | null = null
@@ -398,7 +398,7 @@ async function processSmsWebhook(
           bankName: notiParsed.walletHint || senderHint || '',
           rawText: text.substring(0, 200)
         }
-        lastResponse = await processSmsTransaction(fallbackParsed, text, userId, env, log)
+        lastResponse = await processSmsTransaction(fallbackParsed, text, userId, env, log, legacyLink)
         results.push({ status: 'success (fallback)', text: text.substring(0, 50) })
         hasSuccess = true
         continue
@@ -419,7 +419,7 @@ async function processSmsWebhook(
       continue
     }
 
-    lastResponse = await processSmsTransaction(parsed, text, userId, env, log)
+    lastResponse = await processSmsTransaction(parsed, text, userId, env, log, legacyLink)
     results.push({ status: 'success', text: text.substring(0, 50) })
     hasSuccess = true
   }
@@ -444,12 +444,16 @@ async function processSmsWebhook(
   })
 }
 
+/** Fixed, so the notice is never added twice; the app translates its title by this id */
+const LINK_NOTICE_ID = 'sms-link-update'
+
 export async function processSmsTransaction(
   parsed: SmsParsedResult, 
   originalText: string, 
   userId: string,
   env: Env,
-  log?: WebhookLog
+  log?: WebhookLog,
+  legacyLink = false
 ): Promise<Response> {
   const wallets = (await getJSON<WalletData[]>(env.SMART_NOTE_KV, `users/${userId}/finance/wallets`)) || []
   const txs = (await getJSON<TransactionData[]>(env.SMART_NOTE_KV, `users/${userId}/finance/transactions`)) || []
@@ -575,8 +579,19 @@ export async function processSmsTransaction(
     createdAt: new Date().toISOString(),
     meta: { amount: parsed.amount, txType: parsed.type, walletName, bankName: parsed.bankName || 'SMS' }
   })
+  // Once: ask the owner of an old link to replace it. The list shows titles only, no body.
+  if (legacyLink && !notiList.some((n) => n.id === LINK_NOTICE_ID)) {
+    notiList.unshift({
+      id: LINK_NOTICE_ID,
+      type: 'system',
+      title: 'Link đồng bộ SMS cũ sắp ngừng chạy. Vào Đồng bộ tự động để lấy link mới.',
+      body: '',
+      read: false,
+      createdAt: new Date().toISOString()
+    })
+  }
   if (notiList.length > 100) notiList.splice(100)
-  
+
   await putJSON(env.SMART_NOTE_KV, `users/${userId}/notifications`, notiList)
   await putJSON(env.SMART_NOTE_KV, `users/${userId}/finance/transactions`, txs)
   await putJSON(env.SMART_NOTE_KV, `users/${userId}/finance/wallets`, wallets)
@@ -593,6 +608,8 @@ export async function processSmsTransaction(
       pushBody = `Bạn vừa chuyển đi -${tx.amount.toLocaleString('vi-VN')}đ từ ${walletName}. Nhấp để xác nhận nếu đây là chuyển khoản nội bộ.`
       url = `/?confirm_transfer=${pendingTransferId}`
     }
+
+    if (legacyLink) pushBody += ' Link đồng bộ SMS cũ sắp ngừng chạy, hãy lấy link mới trong FinNote.'
 
     const unreadCount = notiList.filter(n => !n.read).length
     await sendPushToUser(userId, env, { title: pushTitle, body: pushBody, tag: `sms-${tx.id}`, url, unreadCount })

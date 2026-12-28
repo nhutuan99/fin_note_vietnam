@@ -255,8 +255,8 @@ export async function handleGetSharedNote(noteId: string, request: Request, env:
     if (!authHeader?.startsWith('Bearer ')) return errorResponse('Unauthorized. Login required.', 401)
 
     const token = authHeader.substring(7)
-    const { verifyJWT } = await import('../utils/jwt')
-    const payload = await verifyJWT(token, env.JWT_SECRET)
+    const { verifyAccessToken } = await import('../utils/jwt')
+    const payload = await verifyAccessToken(token, env.JWT_SECRET)
     if (!payload) return errorResponse('Invalid token', 401)
 
     const user = await getJSON<UserData>(env.SMART_NOTE_KV, `users/${payload.userId}/profile`)

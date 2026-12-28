@@ -257,6 +257,7 @@ export default {
     emptyHint: 'Kết nối ngân hàng để nhận thông báo tự động',
     justNow: 'Vừa xong',
     smsOut: '[SMS] Tiền ra tài khoản',
+    smsLinkUpdate: 'Link đồng bộ SMS cũ sắp ngừng chạy. Vào Đồng bộ tự động để lấy link mới.',
     smsIn: '[SMS] Tiền vào tài khoản'
   },
 
@@ -914,7 +915,18 @@ export default {
     instant: '<strong>Tức thì:</strong> SMS biến động số dư → tự động ghi vào FinNote (~30 giây).',
     step1Title: '1. Đường dẫn Webhook của bạn',
     step1Desc:
-      'Đường dẫn này chứa mã định danh duy nhất của bạn. Tuyệt đối không chia sẻ cho người khác.',
+      'Đường dẫn này chứa khoá riêng của bạn: ai có nó đều ghi được giao dịch vào tài khoản của bạn. Tuyệt đối không chia sẻ cho người khác.',
+    guest: 'Bạn cần đăng nhập tài khoản FinNote để có đường dẫn riêng.',
+    oldLinkHint:
+      'Bạn đã thiết lập từ trước? Nếu đường dẫn trong Phím tắt không có chữ "key=", hãy thay bằng đường dẫn này. Đường dẫn cũ sắp ngừng chạy.',
+    replace: 'Tạo link mới',
+    replaceTitle: 'Tạo link mới?',
+    replaceMessage:
+      'Link đang dùng sẽ ngừng chạy sau khoảng 1 phút. Bạn cần dán link mới vào tất cả tự động hoá trong Phím tắt.',
+    replaceFailed: 'Không tạo được link mới, vui lòng thử lại.',
+    replacedHint:
+      'Hãy sao chép link mới này ngay. Có thể mất khoảng 1 phút link mới chạy được. Nếu mở lại trang trước lúc đó, bạn có thể vẫn thấy link cũ.',
+    loadFailed: 'Không tải được đường dẫn, vui lòng thử lại.',
     step2Title: '2. Hướng dẫn thiết lập trên iPhone',
     s1Title: 'Tạo Tự động hóa mới',
     s1Desc:

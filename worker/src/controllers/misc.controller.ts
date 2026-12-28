@@ -3,18 +3,19 @@ import { errorResponse, jsonResponse } from '../utils/response'
 import { generateId } from '../utils/crypto'
 import { getJSON, putJSON } from '../services/kv.service'
 import { RESEND_API_URL } from '../constants/api'
+import { withoutSecretHeader } from './notification.controller'
 
 // ====== Live Debug / Logs ======
 
 export async function handleGetLatestSmsLog(userId: string, env: Env): Promise<Response> {
   // Newest request is the head of the history (no separate latest_request key to keep in sync)
   const history = (await getJSON<any[]>(env.SMART_NOTE_KV, `users/${userId}/finance/request_history`)) || []
-  return jsonResponse({ success: true, data: history[0] || null })
+  return jsonResponse({ success: true, data: history[0] ? withoutSecretHeader(history[0]) : null })
 }
 
 export async function handleGetWebhookHistory(userId: string, env: Env): Promise<Response> {
   const history = (await getJSON<any[]>(env.SMART_NOTE_KV, `users/${userId}/finance/request_history`)) || []
-  return jsonResponse({ success: true, data: history })
+  return jsonResponse({ success: true, data: history.map(withoutSecretHeader) })
 }
 
 // ====== Bug Report ======

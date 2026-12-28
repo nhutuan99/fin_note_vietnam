@@ -193,6 +193,12 @@ export interface WidgetKeyData {
   createdAt: string
 }
 
+/** Present only once the user has replaced the SMS auto-sync link (users/{id}/sms-key) */
+export interface SmsKeyData {
+  salt: string
+  replacedAt: string
+}
+
 export interface WidgetHoldings {
   value: number
   cost: number

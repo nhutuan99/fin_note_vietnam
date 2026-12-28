@@ -88,3 +88,9 @@ export async function verifyJWT(
     return null
   }
 }
+
+/** For API access: a refresh token only buys new tokens at /api/auth/refresh, it opens nothing itself */
+export async function verifyAccessToken(token: string, secret: string): Promise<{ userId: string } | null> {
+  const payload = await verifyJWT(token, secret)
+  return payload && payload.type !== 'refresh' ? payload : null
+}
