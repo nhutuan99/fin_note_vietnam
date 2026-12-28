@@ -1,7 +1,6 @@
 import {
   Env,
   TransactionData,
-  UserData,
   WalletData,
   BudgetData,
   PendingTransfer,
@@ -18,7 +17,7 @@ import { getJSON, putJSON } from '../services/kv.service'
 import { getGoldPrices } from '../services/gold-price.service'
 import { SAVINGS_KEY } from '../services/auto-save.service'
 import { valueGoldWallet } from './finance.controller'
-import { ADMIN_EMAIL } from './otp-hub.controller'
+import { isAdmin } from './otp-hub.controller'
 import { fetchFundNav, fetchStockPrice } from './proxy.controller'
 import { upcomingReminders } from './reminder.controller'
 
@@ -33,7 +32,7 @@ const INDEX_KEY = (hash: string) => `widget-keys/${hash}`
 export async function handleGetWidgetKey(userId: string, env: Env): Promise<Response> {
   const [data, home] = await Promise.all([
     getJSON<WidgetKeyData>(env.SMART_NOTE_KV, USER_KEY(userId)),
-    isOwner(userId, env)
+    isAdmin(userId, env)
   ])
   return jsonResponse({
     success: true,
@@ -139,12 +138,6 @@ async function readHoldings(userId: string, env: Env) {
   } catch {
     return null
   }
-}
-
-/** The app's owner. The stored email is compared as it is: that spelling belongs to 1 account only */
-async function isOwner(userId: string, env: Env): Promise<boolean> {
-  const user = await getJSON<UserData>(env.SMART_NOTE_KV, `users/${userId}/profile`)
-  return user?.email === ADMIN_EMAIL
 }
 
 /** The user whose widget key the request holds, or null */
@@ -281,7 +274,7 @@ export async function handleWidgetHome(request: Request, env: Env): Promise<Resp
   if (!userId) return errorResponse('Invalid widget key', 401)
   const day = requestedDay(new URL(request.url).searchParams)
   if (!day) return errorResponse('Invalid date', 400)
-  if (!(await isOwner(userId, env))) return errorResponse('Forbidden', 403)
+  if (!(await isAdmin(userId, env))) return errorResponse('Forbidden', 403)
 
   const date = dayString(day)
   const month = date.substring(0, 7)

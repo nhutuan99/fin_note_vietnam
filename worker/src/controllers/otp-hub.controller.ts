@@ -4,7 +4,7 @@ import { generateId } from '../utils/crypto'
 import { getJSON, putJSON } from '../services/kv.service'
 import { buildPushPayload } from '@block65/webcrypto-web-push'
 
-export const ADMIN_EMAIL = 'tintphcm@gmail.com'
+const ADMIN_EMAIL = 'tintphcm@gmail.com'
 
 // KV keys
 const KV_OTP_CODES = 'otp_hub/codes'
@@ -18,9 +18,10 @@ const DEFAULT_SETTINGS: OtpHubSettings = {
 
 // ── Helpers ──
 
-async function isAdmin(userId: string, env: Env): Promise<boolean> {
+/** The app's owner. The stored email is compared as it is: that spelling belongs to 1 account only */
+export async function isAdmin(userId: string, env: Env): Promise<boolean> {
   const user = await getJSON<UserData>(env.SMART_NOTE_KV, `users/${userId}/profile`)
-  return user?.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
+  return user?.email === ADMIN_EMAIL
 }
 
 /** True if the request may access OTP codes (password disabled, or correct X-Otp-Password header). */

@@ -33,7 +33,7 @@ useAppSeo({
 // ── State ──
 const loading = ref(true)
 const otpCodes = ref<OtpCode[]>([])
-const isAdmin = computed(() => auth.isAuthenticated && auth.user?.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase())
+const isAdmin = computed(() => auth.isAuthenticated && auth.user?.email === ADMIN_EMAIL)
 
 function getBrandSvg(service: string): string {
   switch (service) {
