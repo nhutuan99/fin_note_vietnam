@@ -29,7 +29,7 @@ Notes:
   widget: update `CATS` in `widget.js` too.
 - Renaming or changing those public worker routes breaks the market part of the widget.
   Moving or renaming `public/images/logo-512.png` breaks the logo, and
-  `public/widgets/art/*` the sky, the coin and the cat (the homepage widget uses the sky and the cat too).
+  `public/widgets/art/*` the sky, the coin and the cat (the homepage widget uses the cat too).
 - Needs iOS 26.4+ and the newest Claude app.
 
 ## Changing it
@@ -86,26 +86,32 @@ total assets, cash, gold, stocks, funds, the last 7 days and the month by catego
 
 # Home widget (the owner's account only)
 
-A third widget, also for Scriptable: the FinNote homepage in short, drawn as a night scene.
+A third widget, also for Scriptable: the FinNote homepage in short, as glass cards on a night sky.
 
-- **What it shows**: net worth with its parts (cash, gold, stocks, funds) and the gain or loss
-  of stocks and funds; this month's spending against the same number of days last month; income,
-  what is left and today's spending; then, as room allows, up to 3 of: large transfers waiting
-  for an answer, the next reminder, the budget, the savings goal, the top category.
+- **What it shows**
+  - Small: net worth, the bar of its parts, this month's spending with its ridge.
+  - Medium: net worth, the gain or loss of stocks and funds, the bar; the month's card with the cat
+    and today's spending.
+  - Large: all of that with the 4 parts in numbers, then 3 cards: income and what is left; today and
+    the last 7 days; the budget as a ring with what may still be spent each day (without a budget the
+    savings goal, else the daily average). Under them, as room allows (usually 1 or 2), some of: large transfers
+    waiting for an answer, a reminder within 2 days, the savings goal, the top category, a later
+    reminder. The smallest phones show only the urgent ones.
 - **The picture is the data**: the bright ridge is this month's running spending, violet while it
-  is below last month and rose when above. The cat sits at today. The hills and the dotted line
-  behind are last month. The bar under the
-  net worth is cut into its parts.
-- **Script**: `public/widgets/finnote-home.js`. The ridge is drawn on the phone; the sky and
-  the cat are files in `public/widgets/art/`, loaded once and kept on the phone. A
-  changed picture needs a new file name in `ART`, or phones keep the old one. If a picture
-  cannot be loaded the widget goes without it: no number is ever inside a picture, since iOS
-  drops the background on tinted and clear Home Screens.
+  is below the same day of last month and rose when above. The cat (a dot in small, and where it has no room) sits at today.
+  The hills and the dotted line behind are last month.
+- **Script**: `public/widgets/finnote-home.js`. The cards are drawn on the phone; the logo and the
+  cat are files of the site, loaded once and kept on the phone. A changed picture needs a new file
+  name in `ART`, or phones keep the old one. If a picture cannot be loaded the widget goes without
+  it. No number is ever inside a picture.
+  Not checked yet: how the cards look on tinted and clear Home Screens.
 - **Who may use it**: `GET /api/widget/home?date=YYYY-MM-DD` takes the same widget key and then
   checks on the server that the account is the owner's (403 for others). Settings shows the
   choice "Homepage / Basic" only to that account (`home` in `GET /api/widget/key`). Besides
   totals it returns the name of 1 savings goal and the title of the next reminder.
-- **Cost**: 11 KV reads per refresh (12 with a gold wallet) and the prices of at most 12 symbols, each within 4 s; then
+- **Calls**: the FinNote home widgets of a phone share 1 answer for 14 minutes, so 3 sizes usually
+  cost 1 call and not 3: about 100 calls a day at most, some 1,200 KV reads. Running the script always asks anew.
+- **Cost**: 11 KV reads per call (12 with a gold wallet) and the prices of at most 12 symbols, each within 4 s; then
   the last known gold value and the buy prices count. It writes nothing to the user's data.
 - **Key**: shared with the other script (Scriptable's Keychain). A key inside the pasted
   script is saved there once the server has accepted it; one typed in is saved at once.

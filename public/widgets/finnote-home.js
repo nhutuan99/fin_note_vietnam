@@ -8,8 +8,8 @@
 // with key", and paste it into a script in Scriptable. If the other FinNote script already saved a
 // key on this iPhone, a copy without the key works too: they share it.
 //
-// The picture is the data. The bright ridge is what you spent this month, day by day, and the cat
-// sits at today. The hills behind it, and the dotted line, are last month.
+// Glass cards on a night sky, one for each card of the homepage. In the month's card the bright ridge is
+// what you spent, day by day, and the cat sits at today; the hills behind it, dotted, are last month.
 
 const API = 'https://smart-note-api.smart-note.workers.dev/api/widget/home'
 const SITE = 'https://finnote-f4n.pages.dev/'
@@ -19,7 +19,6 @@ const BUILT_IN_KEY = ''
 const REFRESH_MINUTES = 15
 
 const C = {
-  ground: new Color('#07050F'),
   ink: Color.white(),
   gray: new Color('#C2BED6'),
   muted: new Color('#9893B0'),
@@ -27,7 +26,9 @@ const C = {
   over: new Color('#FF8597'),
   good: new Color('#4ADEAB'),
   warn: new Color('#FFC861'),
-  track: new Color('#FFFFFF', 0.14)
+  track: new Color('#FFFFFF', 0.14),
+  glass: new Color('#FFFFFF', 0.08),
+  rim: new Color('#FFFFFF', 0.13)
 }
 // The parts of the net worth, in the order of the bar
 const PARTS = [
@@ -61,7 +62,6 @@ const PREFS = file('finnote-home-prefs.json')
 // Name on the phone → address. A changed picture needs a new name here
 const ART = {
   logo: ['finnote-logo.png', 'images/logo-512.png'],
-  sky: ['finnote-home-sky-1.jpg', 'widgets/art/sky.jpg'],
   cat: ['finnote-home-mit-1.png', 'widgets/art/mit.png']
 }
 
@@ -137,6 +137,14 @@ async function setHidden(hide) {
 // { state: 'ok' | 'nokey' | 'badkey' | 'notowner' | 'offline', data, at }
 async function loadData(key) {
   if (!key) return { state: 'nokey' }
+  // The widgets of this phone share 1 answer of the server: 3 sizes side by side cost 1 call, not 3.
+  // Opening the script always asks again
+  const kept = readFile(CACHE)
+  const age = Date.now() - (kept?.at ?? 0)
+  const recent = age >= 0 && age < (REFRESH_MINUTES - 1) * 60000
+  if (config.runsInWidget && recent && kept.key === key.slice(-4) && kept.data.date === localDate(new Date())) {
+    return { state: 'ok', data: kept.data, at: kept.at }
+  }
   try {
     const req = new Request(API + '?date=' + localDate(new Date()))
     req.headers = { Authorization: 'Bearer ' + key }
@@ -146,11 +154,12 @@ async function loadData(key) {
     if (status === 401) return { state: 'badkey' }
     if (status === 403) return { state: 'notowner' }
     if (status !== 200 || !body || !body.success) throw new Error('HTTP ' + status)
-    const fresh = { data: body.data, at: Date.now() }
+    const fresh = { data: body.data, at: Date.now(), key: key.slice(-4) }
     fm.writeString(CACHE, JSON.stringify(fresh))
     return { state: 'ok', ...fresh }
   } catch (e) {
-    return { state: 'offline', ...readFile(CACHE) }
+    const old = readFile(CACHE)
+    return { state: 'offline', ...(old?.key === key.slice(-4) ? old : null) }
   }
 }
 
@@ -176,13 +185,25 @@ async function loadArt() {
 }
 
 // ── The picture ──
-// The widget's size in points, by the width of the screen. A wrong guess only scales the picture
+// The widget's size in points, by the size of the screen
 function sizeOf(family) {
   const s = Device.screenSize()
   const w = Math.min(s.width, s.height)
   const h = Math.max(s.width, s.height)
   const [small, wide, tall] =
-    w >= 428 ? [170, 364, 382] : w >= 414 ? [169, 360, 379] : w >= 390 ? [158, 338, 354] : h >= 780 ? [155, 329, 345] : [148, 321, 324]
+    w >= 428
+      ? [170, 364, 382]
+      : w >= 414
+        ? h >= 800
+          ? [169, 360, 379]
+          : [157, 348, 351]
+        : w >= 390
+          ? [158, 338, 354]
+          : w >= 375
+            ? h >= 780
+              ? [155, 329, 345]
+              : [148, 321, 324]
+            : [141, 292, 311]
   return { w: family === 'small' ? small : wide, h: family === 'large' ? tall : small }
 }
 
@@ -219,63 +240,95 @@ function smooth(points) {
   return out
 }
 
-// Text goes on the side where the cat is not
-const early = (d) => d.month.days.length < Math.max(d.month.days.length, d.month.prevDays.length) * 0.55
+// The number of days in this month
+function monthLength(d) {
+  const [y, m] = d.date.split('-').map(Number)
+  return new Date(y, m, 0).getDate()
+}
+// The days from left to right: from the 1st to the last of the month, with room for the cat on both
+function daysAcross(d, w, catHeight) {
+  const catW = catHeight ? catHeight * 0.8 : 10
+  const first = catW / 2 + 6
+  const step = (w - 2 * first) / (Math.max(monthLength(d), d.month.prevDays.length) - 1)
+  return { catW, first, step, today: first + step * (d.month.days.length - 1) }
+}
 
-// The sky, last month's hills and this month's ridge. `bottom`: the foot of the hills. `words`: the
-// box of the text on the sky (left, right, bottom), which the hills and the cat keep out of. Beside
-// it the cat may sit as high as `words.roof`
-function picture(d, art, family, bottom, words) {
-  const { w, h } = sizeOf(family)
+function canvas(w, h) {
   const ctx = new DrawContext()
   ctx.size = new Size(w, h)
-  ctx.opaque = true
+  ctx.opaque = false
   ctx.respectScreenScale = true
-  const shape = (pts, color) => {
+  const lines = (pts) => {
     const p = new Path()
     p.addLines(pts.map((q) => new Point(q.x, q.y)))
-    p.closeSubpath()
-    ctx.addPath(p)
-    ctx.setFillColor(color)
-    ctx.fillPath()
+    return p
   }
-  const stroke = (pts, color, width) => {
-    const p = new Path()
-    p.addLines(pts.map((q) => new Point(q.x, q.y)))
-    ctx.addPath(p)
-    ctx.setStrokeColor(color)
-    ctx.setLineWidth(width)
-    ctx.strokePath()
+  return {
+    ctx,
+    shape(pts, color) {
+      const p = lines(pts)
+      p.closeSubpath()
+      ctx.addPath(p)
+      ctx.setFillColor(color)
+      ctx.fillPath()
+    },
+    stroke(pts, color, width) {
+      ctx.addPath(lines(pts))
+      ctx.setStrokeColor(color)
+      ctx.setLineWidth(width)
+      ctx.strokePath()
+    },
+    oval(x, y, rx, ry, color) {
+      ctx.setFillColor(color)
+      ctx.fillEllipse(new Rect(x - rx, y - ry, 2 * rx, 2 * ry))
+    },
+    // A bar with round ends
+    pill(x, y, bw, bh, color) {
+      const p = new Path()
+      const r = Math.min(bw, bh) / 2
+      p.addRoundedRect(new Rect(x, y, bw, bh), r, r)
+      ctx.addPath(p)
+      ctx.setFillColor(color)
+      ctx.fillPath()
+    }
   }
-  const oval = (x, y, rx, ry, color) => {
-    ctx.setFillColor(color)
-    ctx.fillEllipse(new Rect(x - rx, y - ry, 2 * rx, 2 * ry))
-  }
+}
 
-  ctx.setFillColor(C.ground)
+// The night sky of FinNote, as plain light: beside a number, a star looks like a dot
+function sky() {
+  const g = new LinearGradient()
+  g.colors = ['#07050F', '#0F0A29', '#2A1C5E', '#4B2B66'].map((c) => new Color(c))
+  g.locations = [0, 0.4, 0.8, 1]
+  g.startPoint = new Point(0.25, 0)
+  g.endPoint = new Point(0.75, 1)
+  return g
+}
+
+// The month's card: last month's hills and this month's ridge on glass. `words`: the box of the text
+// (left, right, bottom), which the ridge and the cat keep out of. Beside it the cat may sit as high
+// as the top of the card. `catHeight` 0: a dot marks today
+function ridgeCard(d, art, w, h, catHeight, words) {
+  const { ctx, shape, stroke, oval } = canvas(w, h)
+  ctx.setFillColor(C.glass)
   ctx.fillRect(new Rect(0, 0, w, h))
-  if (art.sky) {
-    const sh = Math.max((w * 1146) / 1092, bottom * 1.12)
-    // A low widget shows the middle of the sky, a tall one all of it down to the horizon
-    ctx.drawImageInRect(art.sky, new Rect(0, (bottom * 1.06 - sh) * (family === 'large' ? 1 : 0.62), w, sh))
-  }
 
   const { days, prevDays } = d.month
-  const catHeight = family === 'large' ? 48 : 36
-  const catW = catHeight * 0.8
-  const span = Math.max(days.length, prevDays.length)
+  const bottom = h - (h < 60 ? 5 : 9)
+  const { catW, first, step, today: catX } = daysAcross(d, w, catHeight)
   const highest = Math.max(sum(days), sum(prevDays), 1)
-  // From day 1 to the last day of the month, with room for the cat on both
-  const first = catW / 2 + 8
-  const step = (w - first - catW / 2 - 6) / (span - 1)
   const dayX = (n) => first + step * (n - 1)
   const dayAt = (x) => Math.max(0, Math.round((x - first) / step) + 1)
-  const share = Math.max(...[days, prevDays].map((list) => sum(list.slice(0, dayAt(words.right))))) / highest
-  const catX = dayX(days.length)
   const beside = catX - catW / 2 > words.right || catX + catW / 2 < words.left
+  // The highest that a line gets under the text, as a share of the highest of all
+  const under = [days, prevDays].map((list) => sum(list.slice(0, words.left > 0 ? list.length : dayAt(words.right))))
+  const share = Math.max(...under) / highest
   const rise = Math.max(
-    8,
-    Math.min(bottom - (beside ? words.roof : words.bottom) - catHeight - 2, (bottom - words.bottom - 4) / Math.max(share, 0.01))
+    3,
+    Math.min(
+      (bottom - (beside ? 4 : words.bottom) - (catHeight || 5)) / Math.max(sum(days) / highest, 0.01),
+      (bottom - words.bottom - 3) / Math.max(share, 0.01),
+      bottom - 12
+    )
   )
   const ridge = (list) => {
     let run = 0
@@ -291,56 +344,74 @@ function picture(d, art, family, bottom, words) {
   // Last month, behind
   const far = ridge(prevDays)
   far.push({ x: w, y: far[far.length - 1].y })
-  shape(ground(far), new Color('#4A3A94', 0.5))
-  stroke(far, new Color('#B9AEFF', 0.4), 1)
+  shape(ground(far), new Color('#8F83FF', 0.16))
 
-  // This month: up to today, a ledge for the cat, then a round fall to the ground
+  // This month: up to today, with a ledge for the cat, then a round fall to the ground
   const near = ridge(days)
   const today = { ...near[near.length - 1] }
-  const edge = today.x + catW / 2 + 1
+  const ended = days.length >= monthLength(d)
+  const edge = !ended ? Math.min(w, today.x + catW / 2 + 1) : w
   near.push({ x: edge, y: today.y })
-  if (days.length < span) {
+  if (!ended) {
     const fall = bottom - today.y
-    for (let k = 1; k <= 8; k++) near.push({ x: edge + 14 * (k / 8), y: today.y + fall * (1 - Math.cos((Math.PI * k) / 8)) * 0.5 })
+    for (let k = 1; k <= 8; k++) near.push({ x: edge + 12 * (k / 8), y: today.y + fall * (1 - Math.cos((Math.PI * k) / 8)) * 0.5 })
   }
   // The line stops there: the days to come are only ground
   const line = near.slice()
-  near.push({ x: w, y: near[near.length - 1].y })
+  if (!ended) near.push({ x: w, y: bottom })
   const over = compare(d)?.more
   const stops = over ? ['#FFB38A', '#FF6F91', '#FF5FA8'] : ['#4FD8F7', '#8F83FF', '#F57FD0']
-  shape(ground(near), new Color('#120A2E'))
+  shape(ground(near), new Color(over ? '#3A1030' : '#1B1048', 0.75))
   // Light from the ridge, fading downwards
   for (let k = 1; k <= 10; k++) {
-    shape([...near, ...near.map((p) => ({ x: p.x, y: p.y + k * 4.5 })).reverse()], new Color(over ? '#FF6F91' : '#7C6FF7', 0.045))
+    shape([...near, ...near.map((p) => ({ x: p.x, y: Math.min(h, p.y + k * 4) })).reverse()], new Color(over ? '#FF6F91' : '#7C6FF7', 0.055))
   }
-  for (let k = 1; k <= 3; k++) stroke(near.map((p) => ({ x: p.x, y: p.y + k * 9 })), new Color('#FFFFFF', 0.07 - k * 0.015), 0.8)
-  // The ground gets darker towards the bottom, under the text
-  for (let k = 0; k < 8; k++) {
-    ctx.setFillColor(new Color('#05030D', 0.12))
-    const y = bottom + ((h - bottom) * k) / 8
-    ctx.fillRect(new Rect(0, y, w, h - y))
-  }
-  // Last month again, dotted, where it is behind the ridge
-  for (let i = 0; i + 1 < far.length; i += 3) stroke([far[i], far[i + 1]], new Color('#E4DEFF', 0.6), 1.1)
+  // Last month again, dotted, over the ridge
+  for (let i = 0; i + 2 < far.length; i += 3) stroke([far[i], far[i + 1]], new Color('#E4DEFF', 0.65), 1.1)
   // The ridge as a neon line, like the logo
-  for (const [width, alpha] of [[11, 0.07], [7, 0.12], [4, 0.22]]) stroke(line, new Color(along(stops, 0.5), alpha), width)
+  for (const [width, alpha] of [[9, 0.08], [6, 0.13], [3.6, 0.22]]) stroke(line, new Color(along(stops, 0.5), alpha), width)
   for (let i = 0; i + 1 < line.length; i++) stroke([line[i], line[i + 1]], new Color(along(stops, line[i].x / w)), 2)
 
-  if (art.cat) {
+  if (catHeight && art.cat) {
     for (let k = 1; k <= 4; k++) oval(today.x, today.y + 1, catW * 0.13 * k, 1.1 * k, new Color('#05030D', 0.22))
     ctx.drawImageInRect(art.cat, new Rect(today.x - catW / 2, today.y - catHeight + 2.5, catW, catHeight))
   } else {
-    oval(today.x, today.y, 4.5, 4.5, C.ink)
+    oval(today.x, today.y, 6.5, 6.5, new Color(along(stops, today.x / w), 0.35))
+    oval(today.x, today.y, 3.5, 3.5, C.ink)
+  }
+  return ctx.getImage()
+}
+
+// Spending of the last 7 days, today in full color
+function weekBars(d, w, h) {
+  const { ctx, pill } = canvas(w, h)
+  const week = [...d.month.prevDays, ...d.month.days].slice(-7)
+  const most = Math.max(...week, 1)
+  const bw = (w - 6 * 4) / 7
+  week.forEach((v, i) => {
+    const bh = Math.max(3, (v / most) * h)
+    pill(i * (bw + 4), h - bh, bw, bh, i === week.length - 1 ? C.violet : new Color('#FFFFFF', 0.26))
+  })
+  return ctx.getImage()
+}
+
+function ring(share, color, size) {
+  const { ctx, stroke, oval } = canvas(size, size)
+  const r = size / 2 - 2.5
+  const at = (t) => ({ x: size / 2 + r * Math.sin(t * 2 * Math.PI), y: size / 2 - r * Math.cos(t * 2 * Math.PI) })
+  const arc = (to) => Array.from({ length: 61 }, (_, i) => at((i / 60) * to))
+  stroke(arc(1), C.track, 4)
+  const full = Math.min(1, Math.max(0, share))
+  if (full > 0) {
+    stroke(arc(full), color, 4)
+    for (const p of [at(0), at(full)]) oval(p.x, p.y, 2, 2, color)
   }
   return ctx.getImage()
 }
 
 // The net worth as 1 bar, cut into its parts
 function partsBar(assets, w, h) {
-  const ctx = new DrawContext()
-  ctx.size = new Size(w, h)
-  ctx.opaque = false
-  ctx.respectScreenScale = true
+  const { ctx, pill } = canvas(w, h)
   const parts = held(assets).filter((p) => p.value > 0)
   const all = sum(parts.map((p) => p.value))
   const room = w - 2 * (parts.length - 1)
@@ -352,28 +423,16 @@ function partsBar(assets, w, h) {
   for (const p of parts) {
     const own = (p.value / all) * room
     const len = own <= least ? least : (own / big) * (room - taken)
-    const path = new Path()
-    path.addRoundedRect(new Rect(x, 0, len, h), Math.min(h, len) / 2, Math.min(h, len) / 2)
-    ctx.addPath(path)
-    ctx.setFillColor(new Color(p.color))
-    ctx.fillPath()
+    pill(x, 0, len, h, new Color(p.color))
     x += len + 2
   }
   return ctx.getImage()
 }
 
 function progressBar(share, color, w, h) {
-  const ctx = new DrawContext()
-  ctx.size = new Size(w, h)
-  ctx.opaque = false
-  ctx.respectScreenScale = true
-  for (const [len, c] of [[w, C.track], [Math.max(h, w * Math.min(1, share)), color]]) {
-    const path = new Path()
-    path.addRoundedRect(new Rect(0, 0, len, h), h / 2, h / 2)
-    ctx.addPath(path)
-    ctx.setFillColor(c)
-    ctx.fillPath()
-  }
+  const { ctx, pill } = canvas(w, h)
+  pill(0, 0, w, h, C.track)
+  pill(0, 0, Math.max(h, w * Math.min(1, share)), h, color)
   return ctx.getImage()
 }
 
@@ -387,7 +446,7 @@ function compare(d) {
   return {
     before,
     more: ratio > 1,
-    text: (ratio > 1 ? '▲ ' : '▼ ') + (ratio >= 3 ? '×' + NF.format(Math.round(ratio * 10) / 10) : Math.abs(Math.round((ratio - 1) * 100)) + '%')
+    text: (ratio > 1 ? '▲ ' : '▼ ') + (ratio >= 3 ? '×' + NF.format(ratio >= 10 ? Math.round(ratio) : Math.round(ratio * 10) / 10) : Math.abs(Math.round((ratio - 1) * 100)) + '%')
   }
 }
 
@@ -419,27 +478,28 @@ function until(iso) {
   return hours < 24 ? 'còn ' + hours + ' giờ' : 'còn ' + Math.floor(hours / 24) + ' ngày'
 }
 
-// The lines at the foot of the large widget, most urgent first
+// What is left of the budget for each day to come, as the homepage does. Null: no budget
+function budgetLeft(d) {
+  const { budget, expense } = d.month
+  if (!budget) return null
+  const left = budget - expense
+  const share = expense / budget
+  return {
+    share,
+    color: left < 0 ? C.over : share >= 0.8 ? C.warn : C.violet,
+    text: left < 0 ? 'Vượt ' + amt(-left) : amt(left / (monthLength(d) - d.month.days.length + 1)) + '/ngày'
+  }
+}
+
+// The lines at the foot of the large widget, most urgent first. The goal has the budget's card if there is no budget
 function news(d) {
   const { month, goal, reminder, pending } = d
   const lines = []
-  if (pending) lines.push({ icon: 'exclamationmark.circle.fill', color: C.warn, title: pending + ' giao dịch lớn', value: 'chờ xác nhận', page: '' })
+  if (pending) lines.push({ urgent: true, icon: 'exclamationmark.circle.fill', color: C.warn, title: pending + ' giao dịch lớn', value: 'chờ xác nhận', page: '' })
   const soon = reminder && new Date(reminder.eventDate).getTime() - Date.now() < 2 * 86400000
-  const bell = reminder && { icon: 'bell.fill', color: soon ? C.warn : C.violet, title: reminder.title, value: until(reminder.eventDate), page: 'reminders' }
+  const bell = reminder && { urgent: soon, icon: 'bell.fill', color: soon ? C.warn : C.violet, title: reminder.title, value: until(reminder.eventDate), page: 'reminders' }
   if (soon) lines.push(bell)
-  if (month.budget) {
-    const left = month.budget - month.expense
-    const share = month.expense / month.budget
-    lines.push({
-      icon: 'target',
-      color: left < 0 ? C.over : share >= 0.8 ? C.warn : C.violet,
-      title: 'Ngân sách',
-      share,
-      value: left < 0 ? 'vượt ' + amt(-left) : 'còn ' + amt(left),
-      page: 'budget'
-    })
-  }
-  if (goal) lines.push({ emoji: goal.icon || '🎯', color: C.good, title: goal.name, share: goal.current / goal.target, value: pct(goal.current / goal.target), page: 'savings' })
+  if (goal && month.budget) lines.push({ emoji: goal.icon || '🎯', color: C.good, title: goal.name, share: goal.current / goal.target, value: pct(goal.current / goal.target), page: 'savings' })
   if (month.top) {
     const [emoji, ...name] = (CATS[month.top.category] || '📌 ' + month.top.category).split(' ')
     lines.push({ emoji, title: 'Chi nhiều nhất: ' + name.join(' '), value: amt(month.top.total), page: 'transactions' })
@@ -489,23 +549,40 @@ function stamp(res) {
   return (res.state === 'offline' ? 'Offline · ' : '') + when
 }
 
+// A pane of glass with a page of FinNote behind it
+function card(parent, page, width, height) {
+  const c = column(parent, page, width, height)
+  c.cornerRadius = 14
+  c.backgroundColor = C.glass
+  c.borderWidth = 0.7
+  c.borderColor = C.rim
+  c.setPadding(7, 10, 7, 10)
+  return c
+}
+
+function logo(row, art, size, gap = 0) {
+  if (!art.logo) return
+  const i = row.addImage(art.logo)
+  i.imageSize = new Size(size, size)
+  i.cornerRadius = size * 0.3
+  if (gap) row.addSpacer(gap)
+}
+
 function header(w, art, res, family) {
   const h = w.addStack()
   h.centerAlignContent()
-  if (art.logo) {
-    const i = h.addImage(art.logo)
-    i.imageSize = new Size(20, 20)
-    i.cornerRadius = 6
-    h.addSpacer(6)
-  }
-  text(h, 'FinNote', 13, C.ink, 'semibold')
+  logo(h, art, 20, 6)
+  // The narrow column of the medium widget has room for 1 of them
+  const old = res.state === 'offline' && res.data
+  if (!(old && family === 'medium')) text(h, 'FinNote', 13, C.ink, 'semibold')
+  else text(h, stamp(res), 11, C.warn, 'medium')
   h.addSpacer()
   // A small widget has 1 tap target, which opens FinNote
   if (family === 'small' || !res.data) return
-  text(h, stamp(res), 11, C.muted)
+  if (!(old && family === 'medium')) text(h, stamp(res), 11, old ? C.warn : C.muted)
   // The eye says what it does (set=hide or set=show), as the widget can be older than the prefs
   const e = h.addStack()
-  e.size = new Size(32, 22)
+  e.size = new Size(family === 'medium' ? 24 : 28, 22)
   e.centerAlignContent()
   const link = URLScheme.forRunningScript()
   e.url = link + (link.includes('?') ? '&' : '?') + 'set=' + (hidden ? 'show' : 'hide') + '&family=' + family
@@ -523,17 +600,37 @@ function message(w, title, line) {
 }
 
 // What was spent this month, and against last month
-function spending(col, d, size) {
-  text(col, 'Đã chi tháng này', 11, C.gray)
+function spending(col, d, size, label = 'Đã chi tháng này') {
+  text(col, label, 11, C.gray)
   const row = col.addStack()
   row.centerAlignContent()
   text(row, amt(d.month.expense), size, C.ink, 'bold')
   const c = compare(d)
-  if (c) {
-    row.addSpacer(6)
-    text(row, c.text, 12, c.more ? C.over : C.good, 'semibold')
+  // Nothing spent yet is no saving of 100%
+  if (c && d.month.expense > 0) {
+    row.addSpacer(5)
+    text(row, c.text, 11, c.more ? C.over : C.good, 'semibold')
   }
-  return row
+}
+
+// The month's card: the words on the side where the cat is not. A cat that has room neither beside
+// nor under the words becomes a dot
+function monthCard(parent, d, art, w, h, { size, cat, label, words, foot }) {
+  const c = card(parent, 'transactions', w, h)
+  const { today, catW } = daysAcross(d, w, cat)
+  const clearsLeft = today - catW / 2 > words.right
+  const clearsRight = today + catW / 2 < w - words.right
+  const right = cat && !clearsLeft && (clearsRight || today < w / 2)
+  const box = right ? { left: w - words.right, right: w, bottom: words.bottom } : { left: 0, ...words }
+  const fits = clearsLeft || clearsRight || h - 9 - words.bottom > cat
+  c.backgroundImage = ridgeCard(d, art, w, h, fits ? cat : 0, box)
+  const row = c.addStack()
+  if (right) row.addSpacer()
+  const col = column(row)
+  spending(col, d, size, label)
+  if (foot) text(col, foot, 10, C.gray)
+  if (!right) row.addSpacer()
+  c.addSpacer()
 }
 
 function wealth(col, d, size) {
@@ -542,42 +639,81 @@ function wealth(col, d, size) {
   text(col, amt(d.assets ? d.assets.total : d.wallets.total), size, C.ink, 'bold')
 }
 
-function small(w, d, res) {
-  w.addSpacer(6)
-  spending(w, d, 25)
-  text(w, res.state === 'offline' ? stamp(res) : 'Hôm nay ' + amt(d.today.expense), 11, C.gray)
-  w.addSpacer()
-}
-
-function medium(w, d) {
-  w.addSpacer(5)
-  const row = w.addStack()
-  const inner = sizeOf('medium').w - 32
-  const left = column(row, 'wallets', Math.floor(inner * 0.53), 60)
-  wealth(left, d, 26)
+// The gain of stocks and funds together, as a colored tag
+function gainTag(parent, d) {
   const p = profit(d.assets)
-  if (p) line(left, 'Đầu tư ' + (p.gain < 0 ? '' : '+') + (hidden ? '' : money(p.gain) + ' · ') + pct(p.share), 11, p.gain < 0 ? C.over : C.good)
-  else line(left, 'Thu tháng này ' + amt(d.month.income), 11, C.gray)
-  left.addSpacer()
-  const side = column(row, 'transactions', Math.floor(inner * 0.47), 60)
-  spending(side, d, 22).addSpacer()
-  text(side, 'Hôm nay ' + amt(d.today.expense), 11, C.gray)
-  side.addSpacer()
-  w.addSpacer()
+  if (!p) return false
+  const color = p.gain < 0 ? C.over : C.good
+  const tag = parent.addStack()
+  tag.centerAlignContent()
+  tag.setPadding(2, 7, 2, 7)
+  tag.cornerRadius = 8
+  tag.backgroundColor = new Color(p.gain < 0 ? '#FF8597' : '#4ADEAB', 0.16)
+  text(tag, (p.gain < 0 ? '▼ ' : '▲ ') + (hidden ? '' : money(Math.abs(p.gain)) + ' · ') + pct(Math.abs(p.share)), 11, color, 'semibold')
+  return true
 }
 
-const ROW = 22
-const linesFor = (h) => (h < 340 ? 1 : h < 370 ? 2 : 3)
+const hasParts = (d) => held(d.assets).some((p) => p.value > 0)
 
-function large(w, d) {
+function small(w, d, art, res) {
+  const size = sizeOf('small')
+  const inner = size.w - 24
+  const top = w.addStack()
+  const col = column(top)
+  wealth(col, d, 27)
+  top.addSpacer()
+  logo(top, art, 20)
+  w.addSpacer(5)
+  if (hasParts(d)) w.addImage(partsBar(d.assets, inner, 6)).imageSize = new Size(inner, 6)
+  w.addSpacer()
+  const label = res.state === 'offline' ? 'Đã chi · ' + stamp(res) : 'Đã chi tháng này'
+  monthCard(w, d, art, inner, size.h - 24 - 46 - 5 - 6 - 7, { size: 17, cat: 0, label, words: { right: inner, bottom: 43 } })
+}
+
+function medium(w, d, art, res) {
+  const size = sizeOf('medium')
+  const high = size.h - 24
+  const wide = Math.floor((size.w - 24) * 0.52)
+  const slim = size.w - 24 - wide - 12
+  const row = w.addStack()
+  const left = column(row, 'wallets', slim, high)
+  header(left, art, res, 'medium')
+  left.addSpacer()
+  line(left, d.assets ? 'Tổng tài sản' : 'Số dư ví', 11, C.gray)
+  line(left, amt(d.assets ? d.assets.total : d.wallets.total), 28, C.ink, 'bold')
+  left.addSpacer(3)
+  const tag = left.addStack()
+  if (!gainTag(tag, d)) text(tag, 'Thu tháng này ' + amt(d.month.income), 11, C.gray)
+  tag.addSpacer()
+  left.addSpacer()
+  if (hasParts(d)) left.addImage(partsBar(d.assets, slim, 7)).imageSize = new Size(slim, 7)
+  row.addSpacer(12)
+  monthCard(row, d, art, wide, high, { size: 22, cat: 34, foot: 'Hôm nay ' + amt(d.today.expense), words: { right: 122, bottom: 64 } })
+}
+
+const LINE = 20
+const TILE = 54
+
+function large(w, d, art) {
   const size = sizeOf('large')
-  const inner = size.w - 32
-  w.addSpacer(8)
-  wealth(column(w, 'wallets'), d, 34)
-  w.addSpacer(6)
+  const inner = size.w - 28
+  w.addSpacer(4)
+  const hero = w.addStack()
+  hero.size = new Size(inner, 53)
+  wealth(column(hero, 'wallets'), d, 33)
+  hero.addSpacer()
+  if (profit(d.assets)) {
+    const side = column(hero, 'stocks')
+    side.addSpacer(17)
+    gainTag(side, d)
+  }
+  w.addSpacer(4)
   const parts = held(d.assets)
-  if (parts.some((p) => p.value > 0)) w.addImage(partsBar(d.assets, inner, 7)).imageSize = new Size(inner, 7)
-  w.addSpacer(6)
+  const wealthHigh = hasParts(d) ? 7 + 5 : 0
+  if (wealthHigh) {
+    w.addImage(partsBar(d.assets, inner, 7)).imageSize = new Size(inner, 7)
+    w.addSpacer(5)
+  }
   const legend = w.addStack()
   parts.forEach((p, i) => {
     // As wide as its words, with the rest of the room shared between the columns
@@ -597,79 +733,127 @@ function large(w, d) {
       text(value, (p.gain < 0 ? '' : '+') + pct(p.gain), 9, p.gain < 0 ? C.over : C.good, 'medium')
     }
   })
+
+  // The month's card takes the height that the rest leaves, and gives some of it to the lines below
+  const rest = size.h - 26 - 22 - 4 - 53 - 4 - wealthHigh - (parts.length ? 29 : 0) - 8 - 7 - TILE
+  const all = news(d)
+  // The smallest phones have room only for what is urgent
+  const lines = all.slice(0, Math.max(all[0]?.urgent ? 1 : 0, Math.floor((rest - 110) / LINE)))
+  const high = rest - lines.length * LINE
+  const c = high < 84 ? null : compare(d)
   w.addSpacer(8)
+  monthCard(w, d, art, inner, high, {
+    size: 23,
+    cat: 40,
+    foot: c ? '··· cùng kỳ ' + amt(c.before) : null,
+    words: { right: 136, bottom: c ? 63 : 50 }
+  })
+  w.addSpacer(7)
+  tiles(w, d, inner)
 
-  // On the sky, on the side where the cat is not
-  const onSky = w.addStack()
-  if (early(d)) onSky.addSpacer()
-  const month = column(onSky, 'transactions')
-  spending(month, d, 22)
-  const c = compare(d)
-  if (c) text(month, '··· cùng kỳ tháng trước ' + amt(c.before), 10, C.gray)
-  if (!early(d)) onSky.addSpacer()
-  w.addSpacer()
-
-  // In the mountain
-  const stats = w.addStack()
-  const left = d.month.income - d.month.expense
-  const facts = [
-    ['Thu tháng này', amt(d.month.income), d.month.income > 0 ? C.good : C.ink],
-    ['Còn lại', amt(left), left < 0 ? C.over : C.ink],
-    ['Chi hôm nay', amt(d.today.expense), C.ink]
-  ]
-  for (const [label, value, color] of facts) {
-    const col = column(stats, 'transactions', Math.floor(inner / 3), 32)
-    line(col, label, 10, C.gray)
-    line(col, value, 15, color, 'semibold')
-  }
-  for (const n of news(d).slice(0, linesFor(size.h))) {
-    w.addSpacer(3)
+  for (const n of lines) {
+    w.addSpacer(4)
     const row = w.addStack()
-    row.size = new Size(inner, ROW - 3)
+    row.size = new Size(inner, LINE - 4)
     row.centerAlignContent()
     row.url = SITE + n.page
+    row.addSpacer(4)
     if (n.icon) {
       const i = row.addImage(SFSymbol.named(n.icon).image)
-      i.imageSize = new Size(14, 14)
+      i.imageSize = new Size(13, 13)
       i.tintColor = n.color
-    } else text(row, n.emoji, 12)
+    } else text(row, n.emoji, 11)
     row.addSpacer(7)
-    text(row, short(String(n.title || ''), n.share === undefined ? 34 : 24), 12, C.ink, 'medium')
+    text(row, short(String(n.title || ''), n.share === undefined ? 32 : 22), 12, C.ink, 'medium')
     row.addSpacer()
     if (n.share !== undefined) {
-      row.addImage(progressBar(n.share, n.color, 60, 5)).imageSize = new Size(60, 5)
+      row.addImage(progressBar(n.share, n.color, 52, 5)).imageSize = new Size(52, 5)
       row.addSpacer(8)
     }
     text(row, n.value, 12, C.gray, 'medium')
+    row.addSpacer(4)
+  }
+}
+
+// Income and what is left, the last 7 days, and the budget (or the savings goal, or the daily average)
+function tiles(w, d, inner) {
+  const row = w.addStack()
+  const wide = Math.floor((inner - 14) * 0.315)
+  const { month, today, goal } = d
+  const tile = (page, width = wide) => {
+    const c = card(row, page, width, TILE)
+    c.setPadding(7, 8, 7, 8)
+    return c
+  }
+
+  const flow = tile('transactions')
+  const left = month.income - month.expense
+  for (const [name, value, color] of [['Thu', month.income, month.income > 0 ? C.good : C.ink], ['Còn', left, left < 0 ? C.over : C.ink]]) {
+    flow.addSpacer()
+    const l = flow.addStack()
+    l.centerAlignContent()
+    text(l, name, 10, C.gray)
+    l.addSpacer()
+    text(l, amt(value), 13, color, 'semibold')
+  }
+  flow.addSpacer()
+  row.addSpacer(7)
+
+  const week = tile('transactions')
+  const l = week.addStack()
+  l.centerAlignContent()
+  text(l, 'Hôm nay', 10, C.gray)
+  l.addSpacer()
+  text(l, amt(today.expense), 12, C.ink, 'semibold')
+  week.addSpacer()
+  week.addImage(weekBars(d, wide - 16, 18)).imageSize = new Size(wide - 16, 18)
+  row.addSpacer(7)
+
+  const b = budgetLeft(d)
+  const plan = tile(b ? 'budget' : goal ? 'savings' : 'transactions', inner - 14 - 2 * wide)
+  if (b || goal) {
+    const share = b ? b.share : goal.current / goal.target
+    const p = plan.addStack()
+    p.centerAlignContent()
+    const dial = p.addStack()
+    dial.size = new Size(34, 34)
+    dial.centerAlignContent()
+    dial.backgroundImage = ring(share, b ? b.color : C.good, 34)
+    text(dial, Math.round(share * 100) + '%', share >= 9.995 ? 8 : 9.5, C.ink, 'semibold')
+    p.addSpacer(5)
+    const words = column(p)
+    text(words, b ? 'Ngân sách' : 'Mục tiêu', 9, C.gray)
+    text(words, b ? b.text : short(String(goal.name || ''), 14), 11, b && b.share > 1 ? C.over : C.ink, 'semibold')
+    p.addSpacer()
+  } else {
+    line(plan, 'Trung bình ngày', 10, C.gray)
+    line(plan, amt(month.expense / month.days.length), 15, C.ink, 'semibold')
   }
 }
 
 function build(res, art, family) {
   const w = new ListWidget()
-  w.backgroundColor = C.ground
-  w.setPadding(14, 16, 12, 16)
+  w.backgroundGradient = sky()
   w.url = SITE
-  w.refreshAfterDate = new Date(Date.now() + REFRESH_MINUTES * 60 * 1000)
-  header(w, art, res, family)
-  if (res.state === 'nokey') message(w, 'Chưa có khoá', 'Mở app Scriptable, bấm vào script này để chạy và dán khoá.')
-  else if (res.state === 'badkey') message(w, 'Khoá không hợp lệ', 'Tạo khoá mới trong Cài đặt của FinNote, rồi sao chép và dán lại script kèm khoá.')
-  else if (res.state === 'notowner') message(w, 'Không dùng được ở đây', 'Widget này chỉ dành cho chủ FinNote. Hãy sao chép script trong Cài đặt của bạn.')
-  else if (!res.data) message(w, 'Không tải được', 'Kiểm tra kết nối mạng. Widget sẽ thử lại sau.')
-  else {
-    const d = res.data
-    const { h } = sizeOf(family)
-    if (family === 'small') {
-      small(w, d, res)
-      w.backgroundImage = picture(d, art, family, h - 9, { left: 0, right: 94, bottom: 95, roof: 82 })
-    } else if (family === 'medium') {
-      medium(w, d)
-      w.backgroundImage = picture(d, art, family, h - 9, { left: 0, right: 250, bottom: 97, roof: 80 })
-    } else {
-      large(w, d)
-      const lines = Math.min(news(d).length, linesFor(h))
-      const words = early(d) ? { left: sizeOf(family).w - 150, right: 999 } : { left: 0, right: 150 }
-      w.backgroundImage = picture(d, art, family, h - 12 - 32 - lines * ROW - 6, { ...words, bottom: 208, roof: 164 })
-    }
+  // Counted from when the numbers were read, so that shared ones do not get twice as old. A minute
+  // apart, so that the first size to wake up asks the server and the others find its answer
+  const turn = ['small', 'medium', 'large'].indexOf(family)
+  w.refreshAfterDate = new Date((res.state === 'ok' ? res.at : Date.now()) + (REFRESH_MINUTES + turn) * 60 * 1000)
+  if (!res.data) {
+    w.setPadding(14, 16, 12, 16)
+    header(w, art, res, family)
+    if (res.state === 'nokey') message(w, 'Chưa có khoá', 'Mở app Scriptable, bấm vào script này để chạy và dán khoá.')
+    else if (res.state === 'badkey') message(w, 'Khoá không hợp lệ', 'Tạo khoá mới trong Cài đặt của FinNote, rồi sao chép và dán lại script kèm khoá.')
+    else if (res.state === 'notowner') message(w, 'Không dùng được ở đây', 'Widget này chỉ dành cho chủ FinNote. Hãy sao chép script trong Cài đặt của bạn.')
+    else message(w, 'Không tải được', 'Kiểm tra kết nối mạng. Widget sẽ thử lại sau.')
+  } else if (family === 'large') {
+    w.setPadding(14, 14, 12, 14)
+    header(w, art, res, family)
+    large(w, res.data, art)
+  } else {
+    w.setPadding(12, 12, 12, 12)
+    if (family === 'small') small(w, res.data, art, res)
+    else medium(w, res.data, art, res)
   }
   return w
 }
